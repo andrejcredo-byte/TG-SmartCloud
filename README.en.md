@@ -64,7 +64,7 @@
 > [!IMPORTANT]
 > 1. **You need a NEW private group with Topics** — Telegram bots cannot read old message history from existing groups.
 > 2. **Golden rule:** upload and delete photos **only through TG SmartCloud**, not manually in Telegram chat (the only exception is the `📥 Files > 50 MB` topic).
-> 3. **For videos over 50 MB**, you will need **Telegram Desktop** installed on your computer (so they can be sent without compression).
+> 3. **For videos over 50 MB**, you will need the **Telegram** app installed on your computer (regular Telegram for macOS or Telegram Desktop — so they can be sent without compression).
 
 > [!WARNING]
 > - **Move the `TG-SmartCloud` folder out of Downloads and keep it safe!** Extract it to a permanent local path without special characters (`~/TG-SmartCloud` on Mac or `C:\TG-SmartCloud` on Windows) — **NOT** in Downloads and **NOT** in iCloud Drive / OneDrive / Dropbox.
