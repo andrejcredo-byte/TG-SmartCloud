@@ -67,7 +67,7 @@
 > 3. **For videos over 50 MB**, you will need the **Telegram** app installed on your computer (regular Telegram for macOS or Telegram Desktop — so they can be sent without compression).
 
 > [!WARNING]
-> - **Move the `TG-SmartCloud` folder out of Downloads and keep it safe!** Extract it to a permanent local path without special characters (`~/TG-SmartCloud` on Mac or `C:\TG-SmartCloud` on Windows) — **NOT** in Downloads and **NOT** in iCloud Drive / OneDrive / Dropbox.
+> - **Move the `TG-SmartCloud` folder out of Downloads and keep it safe!** Extract it to a permanent local folder (`~/TG-SmartCloud` on Mac or `C:\TG-SmartCloud` on Windows) — **NOT** in Downloads and **NOT** in iCloud Drive / OneDrive / Dropbox.
 > - **Disk usage:** crisp `1024px` preview thumbnails are cached in `data/thumbs/` so your gallery scrolls instantly. For a large **~150 GB (~15–20k photos)** archive, previews take about **2–4 GB** *(40–50× smaller than originals)*. If you accidentally delete the folder, your originals in Telegram stay safe — you can restore the catalog from the `Backup` topic and thumbnails will re-download automatically.
 > - The app opens without a password on your home network — **do not run it** on public Wi-Fi (cafes, hotels, airports).
 
