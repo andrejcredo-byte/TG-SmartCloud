@@ -146,16 +146,16 @@ The **Upload** window adapts automatically to your device:
 1. **Primary method — choose any folder on your computer (recommended):**
    - Click **Upload → Choose folder…** — your native Finder (macOS) or File Explorer (Windows) opens.
    - The app scans the folder (including subfolders) and shows the folder name, how many supported photos/videos were found, and how many other (unsupported) files will be skipped.
-   - **Keep folders as albums & Telegram topics:** if subfolders are found (e.g. `2014 Turkey`, `2016 Wedding`), this checkbox turns on automatically — each folder becomes both an **Album** in the gallery and a matching **Topic** in your Telegram group (including large `> 49 MB` videos after sorting). You can also enable it in one click for flat folders.
+   - **Keep folders as albums & Telegram topics:** if subfolders are found (e.g. `2014 Turkey`, `2016 Wedding`), this checkbox turns on automatically — each folder becomes both an **Album** in the gallery and a matching **Topic** in your Telegram group (including large `> 50 MB` videos after sorting). You can also enable it in one click for flat folders.
    - Click **Start upload** — the dialog closes and a **progress bar appears at the top of the gallery** (showing the current file, progress, and **Pause** / **Stop** buttons). Photos appear in your library as they upload.
    - *Closed the browser tab or stopped mid-upload?* No problem: uploads run inside the TG SmartCloud app window (`Start-Mac.command` / `Start-Windows.bat`). If you stop partway through, running the upload again later automatically skips already-uploaded files.
    - **Strictly read-only:** the app **never deletes, moves, or renames** any file in your folder (including Apple `.AAE` sidecars) — your originals remain untouched.
-   - **Large videos (>49 MB):** they are **never copied** (**0 extra bytes** on your computer's drive, even from external hard drives!) — the app queues them and lets you paste them into Telegram in batches of up to 50 with one click.
+   - **Large videos (>50 MB):** they are **never copied** (**0 extra bytes** on your computer's drive, even from external hard drives!) — the app queues them and lets you paste them into Telegram in batches of up to 50 with one click.
 2. **Secondary method — `inbox/` folder:**
    - Compact card with a queue counter and **Upload all from `inbox/`** / **Open `inbox/`** buttons.
-   - Handy as a drop queue (e.g. when importing from iPhone). After upload, files up to 49 MB move to `uploaded/`, and files >49 MB move to `heavy_files/` (nothing is ever deleted automatically).
+   - Handy as a drop queue (e.g. when importing from iPhone). After upload, files up to 50 MB move to `uploaded/`, and files >50 MB move to `heavy_files/` (nothing is ever deleted automatically).
 3. **"Large files (over 50 MB)" card:**
-   - Completely **hidden while count is `0`**. As soon as a video >49 MB is encountered, it appears automatically.
+   - Completely **hidden while count is `0`**. As soon as a video >50 MB is encountered, it appears automatically.
 
 ### 📱 On Your Phone (`+` button)
 - One clean **Upload from Phone** picker — no computer folders or extra buttons.
@@ -195,20 +195,20 @@ The **Upload** window adapts automatically to your device:
 | `data/old_databases/` | Automatic backups of your previous DB when switching groups or restoring | Created only on group switch or restore |
 | `inbox/` | Optional upload drop-folder (if not using Choose folder) | Emptied into `uploaded/` as files finish |
 | `uploaded/` | Originals uploaded via `inbox/` (`YYYY-MM/`; Apple `.AAE` → `uploaded/_aae/`). Files uploaded from a chosen PC folder are never touched or copied here | Safe to delete once verified in Telegram |
-| `heavy_files/` | Large files `> 49 MB` uploaded from `inbox/` or your phone *(videos from chosen folders and external drives are never copied here — **0 extra bytes**)* | Cleared after sorting below |
+| `heavy_files/` | Large files `> 50 MB` uploaded from `inbox/` or your phone *(videos from chosen folders and external drives are never copied here — **0 extra bytes**)* | Cleared after sorting below |
 
 > **Quality note:** the viewer displays fast local **`1024px`** previews while Telegram stores **100% uncompressed originals** — the **Original** button always downloads the full original from Telegram.
 
 </details>
 
 <details>
-<summary><b>🎬 Large videos &gt; 49 MB and the 20 MB limit (+ Windows notes)</b></summary>
+<summary><b>🎬 Large videos &gt; 50 MB and the 20 MB limit (+ Windows notes)</b></summary>
 <br />
 
 Telegram bots have two built-in Telegram limits: uploading via a bot — **up to 50 MB**, downloading/streaming via a bot — **up to 20 MB**. *(The app keeps a small safety margin of ~47–49 MB because macOS and Windows count megabytes differently — binary MiB vs decimal MB — so videos right near 50 MB route safely to the large-files queue.)*
 
-### How to upload videos > 49 MB uncompressed (up to 2 GB / 4 GB with Premium)
-1. Any video over 49 MB automatically joins the unified **Large files (over 50 MB)** card inside **Upload** *(files from a chosen PC folder or external drive stay untouched in place — zero extra disk space used)*.
+### How to upload videos > 50 MB uncompressed (up to 2 GB / 4 GB with Premium)
+1. Any video over 50 MB automatically joins the unified **Large files (over 50 MB)** card inside **Upload** *(files from a chosen PC folder or external drive stay untouched in place — zero extra disk space used)*.
 2. Click **Prepare & start sorting** — a **`📥 Files > 50 MB`** topic opens in your Telegram group, and the button switches to **📋 Copy …** (in batches of up to **50** per click, showing the live range).
 3. Click **📋 Copy…** → open **`📥 Files > 50 MB`** in Telegram → paste (**`⌘V`** → `•••` → **Send without compression** on Mac, or **`Ctrl+V`** → **as File** on Windows) → **Send**.
 4. If you have more than 50 files, click again for the next batch (`51–100`, etc.) right away **without waiting** for the first batch to finish — Telegram uploads the whole queue in the background.
@@ -315,7 +315,7 @@ Want to open your gallery from your phone **anywhere** — like a personal iClou
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)
 
 1. In the desktop app, click **Phone → `Cloudflare 24/7` tab** (available on the computer only).
-2. Click **[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)** *(button above or inside the `Cloudflare 24/7` tab; deploys the `cloud/` folder)* → connect **GitHub** and **Cloudflare** *(optionally tick **Create private Git repository**)* → copy & paste the 4 fields one by one:
+2. Click **[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)** *(button above or inside the `Cloudflare 24/7` tab; the `cloud/` folder is pulled directly from GitHub)* → connect **GitHub** and **Cloudflare** *(optionally tick **Create private Git repository**)* → copy & paste the 4 fields one by one:
    - `BOT_TOKEN` — your bot token;
    - `CHAT_ID` — your group ID (starts with `-100`);
    - `OWNER_PHONE` — your phone in international format with `+` (e.g., `+15551234567`);
@@ -327,7 +327,7 @@ Want to open your gallery from your phone **anywhere** — like a personal iClou
    - On your phone, tap **Share → Add to Home Screen** for a full-screen app experience.
    - Tapping a photo instantly displays the preview and smoothly loads the **crisp full original from Telegram** on top (for files up to 20 MB).
 
-> 💡 **Note on large-file (>49 MB) sorting with Cloudflare active:** Telegram does not allow one bot to receive website login buttons (`webhook`) and poll new desktop messages (`getUpdates`) at the same time (error `409`). Sort large videos on your PC **before** enabling the cloud site; if you ever reconnect the bot locally, open your cloud site once to restore login buttons automatically.
+> 💡 **Note on large-file (>50 MB) sorting with Cloudflare active:** Telegram does not allow one bot to receive website login buttons (`webhook`) and poll new desktop messages (`getUpdates`) at the same time (error `409`). Sort large videos on your PC **before** enabling the cloud site; if you ever reconnect the bot locally, open your cloud site once to restore login buttons automatically.
 
 ### Honest Free Tier Limits
 - **Preview storage (`500 MB` per D1 database, up to 10 free DBs per account):** before sending, local `1024px` previews are automatically compressed to `400px` JPEG (typically `15–25 KB`, max `42 KB`). One `500 MB` DB holds **~10,000–15,000 photos**; if it ever fills up, the site keeps working and loads remaining previews straight from Telegram.
@@ -366,7 +366,7 @@ Walk me through:
 3. Remind me to open my bot DM in Telegram and tap Start before my first login on the site.
 4. First login via Telegram bot button confirmation and adding the app icon to my phone's Home Screen.
 5. Sending my library metadata and 400px previews from the desktop app (Phone → Cloudflare 24/7) using the site URL and connection code.
-6. Remind me that >49 MB desktop sorting conflicts with the active cloud bot webhook (409).
+6. Remind me that >50 MB desktop sorting conflicts with the active cloud bot webhook (409).
 If any error appears, explain it simply and tell me which exact button to click.
 ```
 
