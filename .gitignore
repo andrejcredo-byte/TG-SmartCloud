@@ -1,0 +1,30 @@
+# Личные данные, база, миниатюры, конфиги и кэши (НИКОГДА не коммитить!)
+data/
+inbox/
+uploaded/
+heavy_files/
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.zip
+
+# Виртуальное окружение и кэш Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Секреты и локальные переменные
+.env
+.env.*
+.dev.vars
+.wrangler/
+
+# Системные и редакторские файлы
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

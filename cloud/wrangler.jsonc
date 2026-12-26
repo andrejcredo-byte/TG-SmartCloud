@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tg-smartcloud",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-01-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tg-smartcloud-db",
+      "database_id": ""
+    },
+    {
+      "binding": "THUMBS_DB",
+      "database_name": "tg-smartcloud-thumbs",
+      "database_id": ""
+    }
+  ]
+}

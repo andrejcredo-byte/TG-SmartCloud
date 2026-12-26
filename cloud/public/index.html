@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TG SmartCloud" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+  <link rel="manifest" href="/manifest.json?v=36" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=36" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png?v=36" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png?v=36" />
+  <title>TG SmartCloud</title>
+  <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css?v=194" />
+  <link rel="stylesheet" href="/static/styles.css?v=60" />
+</head>
+<body>
+  <!-- AUTH SCREEN (Telegram Bot API only) -->
+  <div id="authScreen" class="auth-screen hidden">
+    <div class="auth-card">
+      <div class="auth-header-row">
+        <div class="auth-logo">
+          <img src="/static/icon-192.png?v=36" alt="TG SmartCloud" />
+          <div>
+            <h1>TG SmartCloud</h1>
+            <div class="brand-meta" data-i18n="auth.subtitle">Личная галерея в Telegram</div>
+          </div>
+        </div>
+        <div class="lang-segmented" role="group" aria-label="Language">
+          <button type="button" data-lang-btn="ru">RU</button>
+          <button type="button" data-lang-btn="en">EN</button>
+        </div>
+      </div>
+
+      <div id="authError" class="error-box hidden"></div>
+
+      <div id="authCloudPane" class="hidden">
+        <div id="authCloudForm">
+          <p class="auth-sub" style="margin-bottom:14px;" data-i18n="cloud.authSub">
+            Укажите ваш номер телефона, привязанный к Telegram. На него придёт запрос на подтверждение входа.
+          </p>
+          <div class="field">
+            <label for="cloudCountrySelect" data-i18n="cloud.country">Страна</label>
+            <select id="cloudCountrySelect" class="glass-select"></select>
+          </div>
+          <div class="field">
+            <label for="cloudPhoneInput" data-i18n="cloud.phone">Номер телефона</label>
+            <div class="phone-input-group">
+              <span class="phone-plus">+</span>
+              <input id="cloudDialInput" class="phone-dial-input" type="tel" inputmode="numeric" maxlength="5" placeholder="Код" data-i18n-placeholder="cloud.codePh" />
+              <span class="phone-sep" aria-hidden="true"></span>
+              <input id="cloudPhoneInput" class="phone-local-input" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="Номер телефона" data-i18n-placeholder="cloud.phonePh" />
+            </div>
+          </div>
+          <button id="cloudLoginBtn" class="btn btn-primary btn-full">
+            <svg class="sf-icon" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+            <span data-i18n="cloud.continueBtn">Продолжить</span>
+          </button>
+        </div>
+        <div id="authTgWaitBox" class="hidden" style="text-align:center;padding:8px 0;">
+          <div style="width:48px;height:48px;margin:0 auto 12px;border-radius:14px;background:rgba(10,132,255,0.16);border:1px solid rgba(90,200,250,0.35);display:flex;align-items:center;justify-content:center;">
+            <svg class="sf-icon" style="width:24px;height:24px;color:#5ac8fa;" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+          </div>
+          <div style="font-size:16px;font-weight:600;margin-bottom:6px;" data-i18n="cloud.waitTitle">Подтвердите вход в Telegram</div>
+          <p id="authTgWaitText" class="auth-sub" style="margin-bottom:14px;" data-i18n-html="cloud.waitDesc">
+            Бот отправил вам запрос в личные сообщения. Нажмите <b>«Разрешить вход»</b>.
+          </p>
+          <button id="authTgCancelBtn" class="btn btn-full" data-i18n="cloud.cancelBtn">Отмена</button>
+        </div>
+      </div>
+
+      <div id="authBotPane" class="hidden">
+        <div class="auth-steps-box">
+          <div class="auth-steps-title" data-i18n="auth.stepsTitle">Настройка Telegram за 2 минуты:</div>
+          <ol class="auth-steps-list">
+            <li data-i18n-html="auth.step1">Откройте <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> → <code>/newbot</code> → скопируйте токен.</li>
+            <li data-i18n-html="auth.step2">Создайте <b>новую приватную группу</b>, сразу добавьте туда <code>@вашего_бота</code> и в настройках группы включите <b>«Темы»</b>.</li>
+            <li data-i18n-html="auth.step3">Назначьте бота <b>админом</b> с правами <b>«Управление темами»</b> и <b>«Удаление сообщений»</b>.</li>
+            <li data-i18n-html="auth.step4">Напишите в чат группы любое сообщение — например, <code>Привет</code> или <code>1</code>.</li>
+            <li data-i18n-html="auth.step5">Вставьте токен ниже и нажмите <b>«Подключить»</b>.</li>
+          </ol>
+        </div>
+        <div class="field">
+          <label for="botTokenInput" data-i18n="auth.tokenLabel">Токен бота от @BotFather</label>
+          <input id="botTokenInput" type="text" autocomplete="off" placeholder="123456789:AAH..." />
+        </div>
+        <button id="connectBotBtn" class="btn btn-primary btn-full" data-i18n="auth.connectBtn">Подключить бота и открыть галерею</button>
+        <div class="auth-feedback-row">
+          <a class="feedback-link" href="https://t.me/gdeandrey" target="_blank" rel="noopener noreferrer">
+            <svg class="sf-icon" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+            <span data-i18n="common.feedback">Обратная связь</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SAFE GROUP / BOT SWITCH MODAL -->
+  <div id="switchGroupModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:480px;">
+      <div class="modal-head">
+        <h2 id="switchGroupTitle" data-i18n="switch.titleGroup">Подключение новой группы</h2>
+        <button class="btn btn-icon" id="closeSwitchGroupModal" data-i18n-title="dialog.cancel" title="Отмена">
+          <svg class="sf-icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <p id="switchGroupDesc" class="auth-sub" style="margin-bottom:16px;line-height:1.55;"></p>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button id="switchGroupResetBtn" class="btn btn-primary btn-full" data-i18n="switch.resetDefaultBtn">Очистить локальный список и подключить</button>
+        <button id="switchGroupKeepBtn" class="btn btn-full hidden" data-i18n="switch.keepBtn">Оставить текущую базу и сменить бота</button>
+        <button id="switchGroupCancelBtn" class="btn btn-full" data-i18n="dialog.cancel">Отмена</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="appShell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-scroll">
+      <div class="brand">
+        <img src="/static/icon-192.png?v=36" alt="TG SmartCloud" />
+        <div>
+          <div class="brand-title">TG SmartCloud</div>
+          <div id="userBadge" class="brand-meta" data-i18n="auth.connected">Подключено</div>
+        </div>
+      </div>
+
+      <div class="nav-list">
+        <button class="nav-item active" data-view="all">
+          <span class="nav-item-left"><svg class="sf-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="15" height="12" rx="3"/><path d="M7 17v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-1"/><circle cx="8" cy="9.5" r="1.2"/></svg><span data-i18n="nav.all">Медиатека</span></span>
+          <span id="countAll" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="favorites">
+          <span class="nav-item-left"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.8-9.2-9.2A5.1 5.1 0 0 1 12 6.8a5.1 5.1 0 0 1 9.2 4.5C19.5 15.7 12 20.5 12 20.5Z"/></svg><span data-i18n="nav.favorites">Избранное</span></span>
+          <span id="countFavorites" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="photos">
+          <span class="nav-item-left"><svg class="sf-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 17 5-5 4 4 3-3 4 4"/></svg><span data-i18n="nav.photos">Фото</span></span>
+          <span id="countPhotos" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="videos">
+          <span class="nav-item-left"><svg class="sf-icon" viewBox="0 0 24 24"><rect x="3" y="6" width="14" height="12" rx="3"/><path d="m17 10 4-2.5v9L17 14"/></svg><span data-i18n="nav.videos">Видео</span></span>
+          <span id="countVideos" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="screenshots">
+          <span class="nav-item-left"><svg class="sf-icon" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 5.5h4M11 18.5h2"/></svg><span data-i18n="nav.screenshots">Скриншоты</span></span>
+          <span id="countScreenshots" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="places">
+          <span class="nav-item-left"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg><span data-i18n="nav.places">Места</span></span>
+          <span id="countPlaces" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="similar">
+          <span class="nav-item-left"><svg class="sf-icon" viewBox="0 0 24 24"><rect x="4" y="4" width="11" height="11" rx="2.5"/><rect x="9" y="9" width="11" height="11" rx="2.5"/></svg><span data-i18n="nav.similar">Похожие</span></span>
+          <span class="nav-badge">AI</span>
+        </button>
+        <button class="nav-item" data-view="trash">
+          <span class="nav-item-left"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg><span data-i18n="nav.trash">Недавно удалённые</span></span>
+          <span id="countTrash" class="nav-badge">0</span>
+        </button>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;padding-right:6px;">
+        <div class="nav-section-title" data-i18n="nav.albums">Альбомы</div>
+        <button id="createAlbumBtn" class="btn btn-icon" style="width:24px;height:24px;font-size:15px;" data-i18n-title="nav.createAlbumTitle" title="Создать альбом">+</button>
+      </div>
+      <div id="albumsNav" class="nav-list"></div>
+
+      <div class="nav-section-title" data-i18n="nav.topics">Папки в Telegram</div>
+      <div id="topicsNav" class="nav-list"></div>
+
+      <div class="sidebar-footer">
+        <div id="storageStats">0 файлов • 0 МБ</div>
+        <button id="backupFooterStatus" class="backup-status-link" type="button" data-i18n-title="backup.footerTitle" title="Открыть бэкап и кэш">
+          <span class="backup-dot" aria-hidden="true"></span>
+          <span id="backupFooterText" data-i18n="backup.shortNone">Бэкап: ещё не создан</span>
+        </button>
+        <button id="logoutBtn" class="btn btn-danger" style="padding:8px 12px;font-size:12.5px;">
+          <svg class="sf-icon" style="width:15px;height:15px;" viewBox="0 0 24 24"><path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3"/><path d="m16 17 5-5-5-5M21 12H9"/></svg>
+          <span data-i18n="nav.switchBot">Сменить группу / бота</span>
+        </button>
+        <div class="sidebar-footer-bottom">
+          <a class="feedback-link sidebar-feedback-link" href="https://t.me/gdeandrey" target="_blank" rel="noopener noreferrer">
+            <svg class="sf-icon" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+            <span data-i18n="common.feedback">Обратная связь</span>
+          </a>
+          <div class="lang-segmented" role="group" aria-label="Language">
+            <button type="button" data-lang-btn="ru">RU</button>
+            <button type="button" data-lang-btn="en">EN</button>
+          </div>
+        </div>
+      </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- DESKTOP TOPBAR -->
+      <header class="topbar">
+        <div class="search-wrap">
+          <svg class="sf-icon search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="searchInput" type="search" data-i18n-placeholder="search.placeholder" placeholder="Поиск по имени, #тегу, дате или камере" />
+        </div>
+        <div class="topbar-actions">
+          <div class="gallery-mode-segmented" role="group" data-i18n-aria="view.modeLabel" aria-label="Режим галереи">
+            <button type="button" data-gallery-mode="days" data-i18n="view.modeDays">По дням</button>
+            <button type="button" data-gallery-mode="grid" data-i18n="view.modeGrid">Лента</button>
+          </div>
+          <div class="desktop-zoom-wrap" data-i18n-title="topbar.zoomTitle" title="Размер плиток">
+            <svg class="sf-icon" style="width:15px;height:15px;color:var(--muted);" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            <input id="desktopZoomSlider" type="range" min="110" max="260" value="160" />
+          </div>
+          <button id="toggleSelectBtn" class="btn">
+            <svg class="sf-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.8-4.8"/></svg>
+            <span data-i18n="topbar.select">Выбрать</span>
+          </button>
+          <button id="openUploadBtn" class="btn btn-primary">
+            <svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 16V5"/><path d="m7.5 9.5 4.5-4.5 4.5 4.5"/><path d="M5 19h14"/></svg>
+            <span data-i18n="topbar.upload">Загрузить</span>
+          </button>
+          <button id="openQrBtn" class="btn" data-i18n-title="topbar.phoneTitle" title="Открыть на телефоне по Wi-Fi">
+            <svg class="sf-icon" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 5.5h4"/></svg>
+            <span data-i18n="topbar.phone">Телефон</span>
+          </button>
+          <button id="syncBtn" class="btn btn-icon" data-i18n-title="topbar.syncTitle" title="Обновить / Склеить Live Photo и убрать пустые папки">
+            <svg class="sf-icon" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3.5v4h-4M5.5 20.5v-4h4"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- MOBILE HEADER -->
+      <header class="mobile-header">
+        <div class="mobile-header-left">
+          <button id="mobileBackBtn" class="btn btn-icon hidden" data-i18n-aria="mobile.back" aria-label="Назад"><svg class="sf-icon" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+          <div class="mobile-header-title-wrap">
+            <h1 id="mobilePageTitle" class="mobile-page-title" data-i18n="nav.all">Медиатека</h1>
+            <div id="mobileScrollDate" class="mobile-scroll-date hidden"></div>
+          </div>
+        </div>
+        <div class="mobile-header-right">
+          <button id="mobileSelectBtn" class="btn" style="padding:8px 14px;font-size:14px;" data-i18n="topbar.select">Выбрать</button>
+          <button id="mobileMoreBtn" class="btn btn-icon" data-i18n-aria="mobile.more" aria-label="Ещё">
+            <svg class="sf-icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="mobileSearchBar" class="mobile-search-bar hidden">
+        <div class="search-wrap">
+          <svg class="sf-icon search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="mobileSearchInput" type="search" data-i18n-placeholder="search.mobilePlaceholder" placeholder="Имя, #тег, дата или камера" />
+        </div>
+      </div>
+
+      <div id="mobileMoreMenu" class="more-menu hidden">
+        <button id="menuSearchBtn" class="more-menu-item">
+          <span data-i18n="mobile.search">Поиск (имя, #тег, дата)</span>
+          <svg class="sf-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
+        <div class="more-menu-sep"></div>
+        <div style="font-size:11.5px;color:var(--muted);padding:4px 10px;" data-i18n="mobile.gridSize">Размер сетки</div>
+        <div class="cols-segmented">
+          <button data-cols="2" data-i18n="mobile.colsLarge">Крупно</button>
+          <button data-cols="3" class="active" data-i18n="mobile.colsMedium">Средне</button>
+          <button data-cols="4" data-i18n="mobile.colsSmall">Мелко</button>
+        </div>
+        <div class="more-menu-sep"></div>
+        <div style="font-size:11.5px;color:var(--muted);padding:4px 10px;" data-i18n="view.modeLabel">Вид галереи</div>
+        <div class="gallery-mode-segmented mobile-mode-seg" role="group" data-i18n-aria="view.modeLabel" aria-label="Вид галереи">
+          <button type="button" data-gallery-mode="days" data-i18n="view.modeDays">По дням</button>
+          <button type="button" data-gallery-mode="grid" data-i18n="view.modeGrid">Лента</button>
+        </div>
+        <div class="more-menu-sep"></div>
+        <div class="mobile-lang-row">
+          <span style="font-size:12.5px;color:var(--muted);" data-i18n="mobile.language">Язык</span>
+          <div class="lang-segmented" role="group" aria-label="Language">
+            <button type="button" data-lang-btn="ru">RU</button>
+            <button type="button" data-lang-btn="en">EN</button>
+          </div>
+        </div>
+        <div class="more-menu-sep"></div>
+        <div id="mobileBackupStatus" class="mobile-backup-status" data-i18n="backup.shortNone">Бэкап: ещё не создан</div>
+        <button id="menuBackupCacheBtn" class="more-menu-item">
+          <span data-i18n="mobile.backupCache">Бэкап и кэш</span>
+          <svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
+        </button>
+        <button id="menuRefreshBtn" class="more-menu-item">
+          <span data-i18n="mobile.refresh">Обновить медиатеку</span>
+          <svg class="sf-icon" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3.5v4h-4M5.5 20.5v-4h4"/></svg>
+        </button>
+        <div class="more-menu-sep"></div>
+        <a class="more-menu-item" href="https://t.me/gdeandrey" target="_blank" rel="noopener noreferrer">
+          <span data-i18n="common.feedback">Обратная связь</span>
+          <svg class="sf-icon" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+        </a>
+      </div>
+
+      <!-- ONE-TIME PUBLIC WI-FI NOTICE -->
+      <div id="wifiNoticeBanner" class="wifi-notice-banner hidden">
+        <div class="wifi-notice-text" data-i18n-html="banner.wifi">
+          <b>Доступ по домашнему Wi-Fi:</b> галерея работает без пароля внутри вашей домашней сети, чтобы телефон открывался в один клик. Не запускайте программу в общественном Wi-Fi (кафе, отели, аэропорты).
+        </div>
+        <button id="dismissWifiNoticeBtn" class="btn" style="padding:6px 12px;font-size:12.5px;flex-shrink:0;" data-i18n="banner.gotIt">Понятно</button>
+      </div>
+
+      <!-- AUTO WARNING IF LAUNCHED FROM DOWNLOADS / CLOUD DRIVE -->
+      <div id="installWarningBanner" class="wifi-notice-banner hidden">
+        <div id="installWarningText" class="wifi-notice-text"></div>
+        <button id="dismissInstallWarningBtn" class="btn" style="padding:6px 12px;font-size:12.5px;flex-shrink:0;" data-i18n="banner.hide">Скрыть</button>
+      </div>
+
+      <div id="statusBanner" class="status-banner hidden">
+        <div id="statusBannerText" style="flex:1;min-width:0;" data-i18n="banner.uploading">Загрузка...</div>
+        <div class="progress-bar"><div id="statusProgressFill" class="progress-bar-fill"></div></div>
+        <button id="pauseUploadBtn" class="btn" style="padding:6px 12px;font-size:12.5px;flex-shrink:0;" data-i18n="banner.pause">Пауза</button>
+        <button id="stopUploadBtn" class="btn btn-danger hidden" style="padding:6px 12px;font-size:12.5px;flex-shrink:0;" data-i18n="banner.stop">Остановить</button>
+      </div>
+
+      <!-- YEAR JUMP BAR -->
+      <div id="yearsBar" class="years-bar hidden"></div>
+
+      <!-- ON THIS DAY MEMORIES -->
+      <section id="memoriesWrap" class="memories-wrap hidden"></section>
+
+      <!-- COLLECTIONS SCREEN (Mobile) -->
+      <section id="collectionsWrap" class="collections-wrap hidden"></section>
+
+      <!-- PLACES MAP SCREEN -->
+      <section id="placesWrap" class="map-wrap hidden">
+        <div class="map-container">
+          <div id="placesMap"></div>
+          <div id="mapStyleSwitcher" class="map-style-switcher" role="group" data-i18n-aria="map.styleAria" aria-label="Стиль карты">
+            <button data-map-style="dark" class="active" data-i18n="map.dark">Тёмная</button>
+            <button data-map-style="standard" data-i18n="map.standard">Карта</button>
+            <button data-map-style="satellite" data-i18n="map.satellite">Спутник</button>
+          </div>
+          <div id="placesEmptyOverlay" class="places-empty-overlay hidden">
+            <div class="places-empty-card">
+              <svg class="sf-icon" style="width:32px;height:32px;color:#ff9f0a;margin-bottom:8px;" viewBox="0 0 24 24"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>
+              <div style="font-size:16px;font-weight:600;margin-bottom:6px;" data-i18n="map.emptyTitle">Пока нет фото с геолокацией</div>
+              <div style="font-size:13px;color:var(--muted);line-height:1.45;" data-i18n="map.emptyDesc">
+                Как только вы загрузите фото с геолокацией (снятые на телефон с включённым GPS), они сами появятся на карте.
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SIMILAR / DUPLICATES SCREEN -->
+      <section id="similarWrap" class="similar-wrap hidden"></section>
+
+      <!-- RECENTLY DELETED (24H TRASH) SCREEN -->
+      <section id="trashWrap" class="trash-wrap hidden"></section>
+
+      <!-- GALLERY SCREEN -->
+      <div id="floatingScrollDate" class="floating-scroll-date hidden"></div>
+      <section id="galleryWrap" class="gallery-wrap"></section>
+      <div id="scrollSentinel" class="scroll-sentinel hidden" data-i18n="gallery.loadingMore">Загружаю ещё...</div>
+    </main>
+  </div>
+
+  <!-- FAST TIMELINE SCRUBBER -->
+  <div id="timelineScrubber" class="timeline-scrubber hidden">
+    <div class="scrubber-track"><div id="scrubberThumb" class="scrubber-thumb"></div></div>
+  </div>
+  <div id="scrubberPill" class="scrubber-pill hidden"></div>
+
+  <!-- BATCH MULTI-SELECT BAR -->
+  <div id="batchBar" class="batch-bar hidden">
+    <span id="batchCount" class="batch-count">0</span>
+    <button id="batchDownloadBtn" class="btn btn-primary" style="padding:8px 13px;font-size:13px;">
+      <svg class="sf-icon" style="width:15px;height:15px;" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
+      <span data-i18n="batch.download">Скачать</span>
+    </button>
+    <button id="batchZipBtn" class="btn" style="padding:8px 11px;font-size:13px;">ZIP</button>
+    <button id="batchAlbumBtn" class="btn" style="padding:8px 11px;font-size:13px;" data-i18n="batch.toAlbum">В альбом</button>
+    <button id="batchRemoveAlbumBtn" class="btn hidden" style="padding:8px 11px;font-size:13px;" data-i18n="batch.removeFromAlbum">Убрать из альбома</button>
+    <button id="batchTagBtn" class="btn" style="padding:8px 11px;font-size:13px;" data-i18n="batch.tag"># Тег</button>
+    <button id="batchDeleteBtn" class="btn btn-danger btn-icon" style="width:36px;height:36px;" data-i18n-title="batch.deleteTitle" title="В корзину (24 ч)">
+      <svg class="sf-icon" style="width:16px;height:16px;" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>
+    </button>
+    <button id="batchCancelBtn" class="btn btn-icon" style="width:36px;height:36px;" data-i18n-title="batch.cancelTitle" title="Отмена">
+      <svg class="sf-icon" style="width:16px;height:16px;" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+
+  <!-- MOBILE LIQUID GLASS DOCK -->
+  <div id="mobileNav" class="mobile-dock-wrap hidden">
+    <nav class="mobile-nav">
+      <div id="dockSlider" class="dock-slider" aria-hidden="true"></div>
+      <button id="dockLibraryBtn" class="active">
+        <svg class="sf-icon sf-icon-lg" viewBox="0 0 24 24"><rect x="3" y="5" width="15" height="12" rx="3"/><path d="M7 17v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-1"/><circle cx="8" cy="9.5" r="1.2"/></svg>
+        <span data-i18n="nav.all">Медиатека</span>
+      </button>
+      <button id="dockCollectionsBtn">
+        <svg class="sf-icon sf-icon-lg" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2"/></svg>
+        <span data-i18n="nav.collections">Коллекции</span>
+      </button>
+    </nav>
+    <button id="mobileUploadBtn" class="mobile-fab" data-i18n-aria="topbar.upload" aria-label="Загрузить">
+      <svg class="sf-icon" style="width:26px;height:26px;stroke-width:2.2;" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </div>
+
+  <!-- INTERACTIVE EDGE SWIPE INDICATORS -->
+  <div id="edgeSwipeLeft" class="edge-swipe-pill left" aria-hidden="true">
+    <svg class="sf-icon" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+  </div>
+  <div id="edgeSwipeRight" class="edge-swipe-pill right" aria-hidden="true">
+    <svg class="sf-icon" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+  </div>
+
+  <!-- UPLOAD MODAL -->
+  <div id="uploadModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="uploadModalTitle" data-i18n="upload.titlePc">Загрузить</h2>
+        <button class="btn btn-icon" id="closeUploadModal" data-i18n-title="lb.closeTitle"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+
+      <div id="uploadModalBody" class="upload-modal-body">
+        <!-- COMPUTER UPLOAD (shown only on local PC) -->
+        <div id="pcUploadSection" class="pc-upload-section">
+          <!-- 1. PRIMARY: PICK ANY FOLDER ON COMPUTER (STRICTLY READ-ONLY) -->
+          <div id="pcFolderBox" class="inbox-box folder-pick-box">
+            <div class="inbox-title">
+              <svg class="sf-icon" style="color:#5ac8fa;" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4.6a2 2 0 0 1 1.5.7L12.7 7H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+              <span data-i18n="upload.folderTitle">Выбрать папку на компьютере</span>
+            </div>
+            <div class="upload-card-desc" data-i18n-html="upload.folderDesc">
+              Выберите папку с фото и видео — полоса прогресса с кнопкой паузы появится вверху галереи. <b>Оригиналы останутся на месте.</b>
+            </div>
+
+            <div id="pickedFolderInfo" class="picked-folder-info hidden">
+              <div class="picked-folder-head">
+                <span id="pickedFolderName" class="picked-folder-name"></span>
+                <span id="pickedFolderBadge" class="nav-badge">0</span>
+              </div>
+              <div id="pickedFolderMeta" class="picked-folder-meta"></div>
+              <div id="pickedFolderSkipped" class="picked-folder-skipped hidden"></div>
+              <label id="preserveFoldersRow" class="folder-album-toggle hidden">
+                <input type="checkbox" id="preserveFoldersCheck" />
+                <span data-i18n="upload.preserveFolders">Сохранить папки как альбомы и темы в Telegram</span>
+              </label>
+              <div id="pickedFolderAlbumsPreview" class="picked-folder-albums-preview hidden"></div>
+              <div class="picked-folder-safe" data-i18n="upload.folderSafe">Оригиналы останутся на месте</div>
+            </div>
+
+            <div class="upload-card-actions">
+              <button id="pickFolderBtn" class="btn btn-primary" style="flex:1;" data-i18n="upload.pickBtn">Выбрать папку…</button>
+              <button id="startPickedFolderBtn" class="btn btn-primary hidden" style="flex:1;" data-i18n="upload.startBtn">Начать загрузку</button>
+            </div>
+          </div>
+
+          <!-- 2. SECONDARY: COMPACT INBOX/ CARD -->
+          <div id="pcInboxBox" class="inbox-box inbox-box-compact">
+            <div class="inbox-compact-head">
+              <div class="inbox-compact-title">
+                <svg class="sf-icon" style="color:#5ac8fa;width:16px;height:16px;" viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.4 6.5 4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5l-1.4-6.5A2 2 0 0 0 16.6 5H7.4a2 2 0 0 0-2 1.5Z"/></svg>
+                <span data-i18n-html="upload.inboxTitle">Папка <code>inbox/</code></span>
+              </div>
+              <span class="inbox-queue-pill"><span data-i18n="upload.inboxQueue">В очереди:</span> <b id="inboxCountText">0</b></span>
+            </div>
+            <div id="inboxPathText" class="inbox-path" style="margin-bottom:6px;">inbox/</div>
+            <div style="font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:10px;" data-i18n-html="upload.inboxHint">После загрузки файлы переносятся в <code>uploaded/</code>, а &gt;49 МБ — в <code>heavy_files/</code>.</div>
+            <div class="upload-card-actions">
+              <button id="startInboxBtn" class="btn" style="flex:1;font-size:13px;" data-i18n="upload.inboxStartBtn">Загрузить всё из inbox/</button>
+              <button id="openInboxFolderBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.inboxOpenBtn" data-i18n-title="upload.inboxOpenTitle" title="Открыть папку inbox/ на компьютере">Открыть inbox/</button>
+            </div>
+          </div>
+
+          <!-- 3. HEAVY FILES (>49 MB) — COMPLETELY HIDDEN WHILE COUNT IS 0 -->
+          <div id="heavyBox" class="inbox-box heavy-box hidden">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <div style="font-weight:600;font-size:14px;" data-i18n="upload.heavyTitle">Большие файлы (более 50 МБ)</div>
+              <span id="heavyFilesCountBadge" class="nav-badge">0</span>
+            </div>
+            <div id="heavyStatusText" style="font-size:12.5px;color:var(--muted);line-height:1.45;"></div>
+            <div id="heavyPasteHint" class="heavy-paste-hint hidden"></div>
+            <div id="heavyWarnings" class="heavy-warnings hidden"></div>
+            <div id="heavyAllCopiedNote" class="heavy-copied-note hidden" data-i18n="upload.heavyAllCopiedNote">Все файлы скопированы — Telegram догружает их в фоне, можно не ждать.</div>
+            <div id="heavyLastEvent" class="hidden" style="font-size:12px;color:#30d158;"></div>
+            <div class="upload-card-actions">
+              <button id="prepareHeavyBtn" class="btn btn-primary" style="flex:1;font-size:13px;" data-i18n="upload.heavyPrepareBtn">Подготовить и включить разбор</button>
+              <button id="copyHeavyBatchBtn" class="btn btn-primary hidden" style="flex:1;font-size:13px;"></button>
+              <button id="stopHeavyBtn" class="btn btn-danger hidden" style="font-size:13px;" data-i18n="upload.heavyStopBtn">Остановить</button>
+              <button id="openHeavyFolderBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.heavyOpenBtn" data-i18n-title="upload.heavyOpenTitle" title="Открыть папку heavy_files/ на компьютере">Открыть heavy_files/</button>
+              <button id="clearHeavyExternalBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.heavyClearBtn" data-i18n-title="upload.heavyClearTitle" title="Убрать внешние файлы из списка (оригиналы на диске останутся)">Очистить список</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- DIRECT PHONE UPLOAD (shown ONLY on remote phone client) -->
+        <div id="directUploadBlock" class="direct-upload-block hidden">
+          <div id="dropzone" class="dropzone">
+            <svg class="sf-icon" style="width:30px;height:30px;color:#5ac8fa;margin-bottom:8px;" viewBox="0 0 24 24"><path d="M12 16V5"/><path d="m7.5 9.5 4.5-4.5 4.5 4.5"/><path d="M5 19h14"/></svg>
+            <div id="dropzoneTitle" style="font-size:15px;font-weight:600;margin-bottom:4px;" data-i18n="upload.phoneDropTitle">Выбрать фото и видео с телефона</div>
+            <div id="dropzoneSub" style="font-size:12.5px;color:var(--muted);line-height:1.4;" data-i18n="upload.phoneDropSub">Оригиналы без сжатия (HEIC, RAW, JPG, PNG, MOV, MP4). Не блокируйте экран телефона во время отправки.</div>
+            <input id="filePicker" type="file" multiple accept="image/*,video/*,.heic,.heif,.dng,.mov,.mp4" class="hidden" />
+          </div>
+          <div id="directUploadStatus" style="margin-top:8px;font-size:13px;color:#5ac8fa;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BACKUP & CACHE MODAL -->
+  <div id="backupModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:460px;">
+      <div class="modal-head">
+        <h2 data-i18n="backup.title">Бэкап и кэш</h2>
+        <button class="btn btn-icon" id="closeBackupModal" data-i18n-title="lb.closeTitle"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div class="backup-modal-body">
+        <div id="backupModalStatus" class="backup-modal-status" data-i18n="backup.modalNone">
+          Последний бэкап: ещё не создан
+        </div>
+        <div class="upload-card-actions">
+          <button id="backupDbBtn" class="btn btn-primary" style="flex:1;font-size:13px;" data-i18n="backup.nowBtn">Бэкап базы в Telegram</button>
+          <button id="restoreDbBtn" class="btn" style="flex:1;font-size:13px;" data-i18n="backup.restoreBtn">Восстановить из бэкапа</button>
+        </div>
+        <a id="openBackupTgBtn" class="btn btn-full hidden" href="#" target="_blank" rel="noopener noreferrer" style="font-size:13px;text-decoration:none;">
+          <svg class="sf-icon" style="width:15px;height:15px;" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+          <span data-i18n="backup.openTgBtn">Открыть Backup в Telegram</span>
+        </a>
+        <button id="clearVideoCacheBtn" class="btn btn-full" style="font-size:13px;" data-i18n="backup.clearCacheBtn">Очистить кэш видео</button>
+        <input id="restoreBackupInput" type="file" class="hidden" />
+        <div class="backup-modal-hint" data-i18n-html="backup.hint">
+          После загрузки копия каталога (~1–5 МБ, без самих фото и видео) автоматически сохраняется в тему <b>Backup</b>. Чтобы перенести галерею на другой компьютер, скачайте последний файл <code>.db.gz</code> из темы <b>Backup</b> и выберите его выше.
+        </div>
+        <div id="cacheSizeText" class="backup-cache-size"></div>
+        <div id="macOcrBox" class="hidden" style="margin-top:8px;padding-top:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:13px;font-weight:600;" data-i18n="ocr.title">Apple Vision OCR (macOS)</div>
+          <div id="ocrStatusText" style="font-size:12px;color:var(--muted);" data-i18n="ocr.desc">Распознаёт текст на скриншотах и фото локально для поиска</div>
+          <div class="upload-card-actions">
+            <button id="startOcrBtn" class="btn" style="flex:1;font-size:13px;" data-i18n="ocr.startBtn">Распознать текст (OCR)</button>
+            <button id="stopOcrBtn" class="btn btn-danger hidden" style="font-size:13px;" data-i18n="ocr.stopBtn">Остановить</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- QR / PHONE ACCESS MODAL -->
+  <div id="qrModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:440px;">
+      <div class="modal-head">
+        <h2 data-i18n="qr.title">Открыть на телефоне</h2>
+        <button class="btn btn-icon" id="closeQrModal" data-i18n-title="lb.closeTitle"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div id="qrModeTabs" class="segmented-glass" style="margin-bottom:12px;">
+        <button id="qrTabIpBtn" class="seg-btn active" data-i18n="qr.tabIp">Wi-Fi IP</button>
+        <button id="qrTabMdnsBtn" class="seg-btn" data-i18n="qr.tabMdns">Адрес .local (Mac + iPhone)</button>
+      </div>
+      <div id="qrIpPickerWrap" class="hidden" style="margin-bottom:10px;">
+        <select id="qrIpSelect" class="glass-select" data-i18n-aria="qr.selectIpAria" aria-label="Выберите Wi-Fi IP"></select>
+      </div>
+      <div class="qr-wrap">
+        <img id="qrImage" alt="QR" />
+        <div id="lanUrlText" class="qr-url">http://...</div>
+        <div id="cloudSyncCard" class="hidden" style="width:100%;margin-top:12px;padding:12px;border-radius:14px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);text-align:left;">
+          <div style="font-size:13px;font-weight:700;margin-bottom:6px;" data-i18n="cloud.syncCardTitle">Подключение программы на ПК</div>
+          <div style="font-size:12px;opacity:0.78;margin-bottom:10px;" data-i18n="cloud.syncCardHint">Вставьте адрес сайта и код ниже в локальную программу на компьютере, чтобы перенести туда ваши фото и превью.</div>
+          <div style="font-size:11px;opacity:0.7;margin-bottom:3px;" data-i18n="cloud.siteUrlLabel">Адрес сайта</div>
+          <div style="display:flex;gap:6px;margin-bottom:8px;">
+            <input id="cloudSiteUrlInput" class="input" readonly style="flex:1;font-size:12px;padding:7px 9px;" />
+            <button id="copyCloudUrlBtn" class="btn" type="button" style="font-size:12px;padding:7px 10px;" data-i18n="cloud.copyBtn">Копировать</button>
+          </div>
+          <div style="font-size:11px;opacity:0.7;margin-bottom:3px;" data-i18n="cloud.syncTokenLabel">Код подключения</div>
+          <div style="display:flex;gap:6px;margin-bottom:8px;">
+            <input id="cloudSyncTokenInput" class="input" readonly style="flex:1;font-size:12px;padding:7px 9px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;" />
+            <button id="copyCloudTokenBtn" class="btn" type="button" style="font-size:12px;padding:7px 10px;" data-i18n="cloud.copyBtn">Копировать</button>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+            <span id="cloudWebhookStatus" style="font-size:11.5px;opacity:0.8;"></span>
+            <div style="display:flex;gap:6px;">
+              <button id="fixCloudWebhookBtn" class="btn" type="button" style="font-size:11.5px;padding:5px 9px;" data-i18n="cloud.fixWebhookBtn">Проверить бота</button>
+              <button id="regenCloudTokenBtn" class="btn" type="button" style="font-size:11.5px;padding:5px 9px;" data-i18n="cloud.regenTokenBtn">Новый код</button>
+            </div>
+          </div>
+        </div>
+        <div class="qr-hints-box" data-i18n-html="qr.hints">
+          <div><b>iPhone (Safari):</b> «Поделиться → На экран «Домой»» — откроется как полноценное приложение.</div>
+          <div style="margin-top:6px;"><b>Android (Chrome):</b> «Меню → Установить приложение» или «Добавить на гл. экран».</div>
+          <div style="margin-top:6px;"><b>Безопасность:</b> сайт защищён входом по номеру телефона и подтверждением в вашем Telegram-боте — посторонние по ссылке ничего не увидят.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TELEGRAM DEEP LINK MODAL (LARGE FILES > 20 MB) -->
+  <div id="tgLinkModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:440px;">
+      <div class="modal-head">
+        <h2 data-i18n="tg.title">Открыть в Telegram</h2>
+        <button class="btn btn-icon" id="closeTgLinkModal" data-i18n-title="lb.closeTitle" title="Закрыть">
+          <svg class="sf-icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <p id="tgLinkDesc" class="auth-sub" style="margin-bottom:16px;"></p>
+      <div id="tgLinkList" class="tg-link-list hidden"></div>
+      <a id="tgLinkAnchor" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-full" style="text-decoration:none;">
+        <svg class="sf-icon" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+        <span data-i18n="tg.openBtn">Перейти к сообщению в Telegram</span>
+      </a>
+      <div id="tgLinkMissing" class="error-box hidden" style="margin-top:12px;margin-bottom:0;" data-i18n="tg.missing">
+        Не удалось открыть ссылку автоматически. Найдите этот файл вручную в вашей группе Telegram.
+      </div>
+    </div>
+  </div>
+
+  <!-- LIGHTBOX -->
+  <div id="lightbox" class="lightbox hidden">
+    <div class="lightbox-top">
+      <div id="lbTitle" class="lightbox-title">IMG_0001.HEIC</div>
+      <div style="display:flex;gap:7px;align-items:center;">
+        <button id="lbLiveBtn" class="btn hidden" style="padding:7px 12px;font-size:12.5px;font-weight:700;">LIVE</button>
+        <a id="lbTgBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn hidden" style="padding:8px 12px;font-size:12.5px;text-decoration:none;" data-i18n-title="lb.tgTitle" title="Открыть оригинал в Telegram (если видео не играет в браузере или файл больше 20 МБ)">
+          <svg class="sf-icon" style="width:15px;height:15px;" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+          <span class="btn-label">Telegram</span>
+        </a>
+        <button id="lbFavBtn" class="btn btn-icon" data-i18n-title="lb.favTitle" title="В избранное"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.8-9.2-9.2A5.1 5.1 0 0 1 12 6.8a5.1 5.1 0 0 1 9.2 4.5C19.5 15.7 12 20.5 12 20.5Z"/></svg></button>
+        <button id="lbInfoBtn" class="btn btn-icon" data-i18n-title="lb.infoTitle" title="Информация"><svg class="sf-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg></button>
+        <button id="lbDownloadBtn" class="btn btn-primary" style="padding:9px 14px;">
+          <svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
+          <span class="btn-label" data-i18n="lb.original">Оригинал</span>
+        </button>
+        <button id="lbDeleteBtn" class="btn btn-danger btn-icon" data-i18n-title="lb.deleteTitle" title="Переместить в корзину (24 ч)"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg></button>
+        <button id="lbCloseBtn" class="btn btn-icon" data-i18n-title="lb.closeTitle" title="Закрыть"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+    </div>
+    <div id="lightboxStage" class="lightbox-stage">
+      <button id="lbPrevBtn" class="lightbox-nav prev" data-i18n-title="story.prevTitle"><svg class="sf-icon sf-icon-lg" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+      <img id="lbImage" src="" alt="" />
+      <video id="lbVideo" class="hidden" controls playsinline webkit-playsinline></video>
+      <div id="lbTgOverlay" class="lb-tg-overlay hidden">
+        <div class="lb-tg-card">
+          <div id="lbTgOverlayText" class="lb-tg-text" data-i18n="lb.over20Overlay">Файл больше 20 МБ — откройте оригинал в Telegram</div>
+          <a id="lbTgOverlayLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="text-decoration:none;">
+            <svg class="sf-icon" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+            <span data-i18n="tg.openShort">Открыть в Telegram</span>
+          </a>
+        </div>
+      </div>
+      <button id="lbNextBtn" class="lightbox-nav next" data-i18n-title="story.nextTitle"><svg class="sf-icon sf-icon-lg" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div>
+    <div id="lbBottomPill" class="lightbox-bottom"><div id="lbMeta"></div></div>
+  </div>
+
+  <!-- INFO SHEET -->
+  <div id="infoBackdrop" class="info-backdrop hidden"></div>
+  <div id="infoSheet" class="info-sheet hidden">
+    <div class="sheet-handle"></div>
+    <div class="modal-head" style="margin-bottom:8px;">
+      <h2 id="infoFilename" style="font-size:16px;word-break:break-all;">IMG_0001.HEIC</h2>
+      <button class="btn btn-icon" id="closeInfoSheet" data-i18n-title="lb.closeTitle"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="info-grid">
+      <div class="info-tile"><div class="info-tile-label" data-i18n="info.date">Дата съёмки</div><div id="infoDate" class="info-tile-val">—</div></div>
+      <div class="info-tile"><div class="info-tile-label" data-i18n="info.size">Размер и формат</div><div id="infoSize" class="info-tile-val">—</div></div>
+      <div class="info-tile"><div class="info-tile-label" data-i18n="info.camera">Камера / Устройство</div><div id="infoCamera" class="info-tile-val">—</div></div>
+      <div class="info-tile"><div class="info-tile-label" data-i18n="info.topic">Папка в Telegram</div><div id="infoTopic" class="info-tile-val">—</div></div>
+    </div>
+    <div id="infoMapWrap" class="hidden" style="margin-bottom:14px;">
+      <a id="infoMapLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-full" style="text-decoration:none;">
+        <svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>
+        <span data-i18n="info.mapBtn">Открыть точку съёмки на OpenStreetMap</span>
+      </a>
+    </div>
+    <div id="infoGalleryWrap" class="hidden" style="margin-bottom:10px;">
+      <button id="infoGalleryBtn" type="button" class="btn btn-primary btn-full">
+        <svg class="sf-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span data-i18n="info.galleryBtn">Показать в галерее</span>
+      </button>
+    </div>
+    <div id="infoTgWrap" class="hidden" style="margin-bottom:14px;">
+      <a id="infoTgLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-full" style="text-decoration:none;">
+        <svg class="sf-icon" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+        <span data-i18n="info.tgBtn">Показать сообщение в Telegram</span>
+      </a>
+    </div>
+    <div class="field" style="margin-bottom:10px;">
+      <label for="infoTagsInput" data-i18n="info.tagsLabel">Хэштеги</label>
+      <div style="display:flex;gap:8px;">
+        <input id="infoTagsInput" type="text" data-i18n-placeholder="info.tagsPlaceholder" placeholder="#отпуск #семья" />
+        <button id="saveInfoTagsBtn" class="btn btn-primary" style="flex-shrink:0;" data-i18n="info.saveBtn">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MARQUEE SELECTION BOX -->
+  <div id="marqueeBox" class="marquee-box hidden"></div>
+
+  <!-- LIQUID GLASS CONTEXT MENU -->
+  <div id="contextMenu" class="context-menu hidden" role="menu"></div>
+
+  <!-- STORIES / SLIDESHOW VIEWER (ON THIS DAY) -->
+  <div id="storyViewer" class="story-viewer hidden">
+    <div id="storyCard" class="story-card">
+      <div id="storyBackdrop" class="story-backdrop" aria-hidden="true"></div>
+      <div id="storyBars" class="story-bars"></div>
+      <div class="story-header">
+        <div class="story-meta">
+          <div id="storyTitle" class="story-title"></div>
+          <div id="storySub" class="story-sub"></div>
+        </div>
+        <div class="story-actions">
+          <button id="storyPauseBtn" class="btn btn-icon" data-i18n-title="story.pauseTitle" title="Пауза / Продолжить (Пробел)">
+            <svg class="sf-icon" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+          </button>
+          <button id="storyFavBtn" class="btn btn-icon" data-i18n-title="lb.favTitle" title="В избранное">
+            <svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.8-9.2-9.2A5.1 5.1 0 0 1 12 6.8a5.1 5.1 0 0 1 9.2 4.5C19.5 15.7 12 20.5 12 20.5Z"/></svg>
+          </button>
+          <button id="storyDownloadBtn" class="btn btn-icon" data-i18n-title="story.downloadTitle" title="Скачать оригинал">
+            <svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
+          </button>
+          <button id="storyInfoBtn" class="btn btn-icon" data-i18n-title="lb.infoTitle" title="Информация">
+            <svg class="sf-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+          </button>
+          <button id="storyCloseBtn" class="btn btn-icon" data-i18n-title="lb.closeTitle" title="Закрыть">
+            <svg class="sf-icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="storyStage" class="story-stage">
+        <button id="storyPrevBtn" class="lightbox-nav prev" data-i18n-title="story.prevTitle" title="Назад"><svg class="sf-icon sf-icon-lg" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+        <img id="storyImage" src="" alt="" />
+        <video id="storyVideo" class="hidden" playsinline webkit-playsinline controls></video>
+        <div id="storyTgOverlay" class="lb-tg-overlay hidden">
+          <div class="lb-tg-card">
+            <div id="storyTgOverlayText" class="lb-tg-text" data-i18n="lb.over20Overlay">Видео больше 20 МБ — откройте оригинал в Telegram</div>
+            <a id="storyTgOverlayLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="text-decoration:none;">
+              <svg class="sf-icon" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+              <span data-i18n="tg.openShort">Открыть в Telegram</span>
+            </a>
+          </div>
+        </div>
+        <button id="storyNextBtn" class="lightbox-nav next" data-i18n-title="story.nextTitle" title="Вперёд"><svg class="sf-icon sf-icon-lg" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- APPLE LIQUID GLASS DIALOG (replaces browser confirm / prompt / alert) -->
+  <div id="glassDialogModal" class="glass-dialog-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="glassDialogTitle">
+    <div class="glass-dialog-card">
+      <div id="glassDialogTitle" class="glass-dialog-title" data-i18n="dialog.confirmTitle">Подтверждение</div>
+      <div id="glassDialogMsg" class="glass-dialog-msg"></div>
+      <div id="glassDialogChoices" class="glass-dialog-choices hidden"></div>
+      <div id="glassDialogInputWrap" class="glass-dialog-input-wrap hidden">
+        <input id="glassDialogInput" type="text" autocomplete="off" />
+      </div>
+      <div class="glass-dialog-actions">
+        <button id="glassDialogCancelBtn" class="btn glass-dialog-btn" data-i18n="dialog.cancel">Отмена</button>
+        <button id="glassDialogOkBtn" class="btn btn-primary glass-dialog-btn" data-i18n="dialog.ok">ОК</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING ZIP PROGRESS CARD -->
+  <div id="zipProgressCard" class="zip-progress-card hidden" role="status" aria-live="polite">
+    <div class="zip-progress-top">
+      <div id="zipProgressTitle" class="zip-progress-title">ZIP</div>
+      <div id="zipProgressPct" class="zip-progress-pct">0%</div>
+    </div>
+    <div class="zip-progress-track"><div id="zipProgressFill" class="zip-progress-fill"></div></div>
+    <div class="zip-progress-bottom">
+      <div id="zipProgressMeta" class="zip-progress-meta"></div>
+      <button id="zipCancelBtn" class="btn zip-cancel-btn" type="button" data-i18n="dl.zipCancelBtn">Отмена</button>
+    </div>
+  </div>
+
+  <!-- FLOATING TOAST -->
+  <div id="appToast" class="app-toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/vendor/leaflet/leaflet.js?v=194"></script>
+  <script src="/static/i18n.js?v=66"></script>
+  <script src="/static/app.js?v=75"></script>
+</body>
+</html>

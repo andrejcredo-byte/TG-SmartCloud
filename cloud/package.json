@@ -1,0 +1,26 @@
+{
+  "name": "tg-smartcloud-cloud",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx --yes wrangler deploy"
+  },
+  "cloudflare": {
+    "bindings": {
+      "BOT_TOKEN": {
+        "description": "Telegram Bot Token from @BotFather (copy from the local TG SmartCloud app)"
+      },
+      "CHAT_ID": {
+        "description": "Telegram supergroup Chat ID starting with -100 (copy from the local app)"
+      },
+      "OWNER_PHONE": {
+        "description": "Your phone number for login confirmation, e.g. +15551234567"
+      },
+      "OWNER_TG_ID": {
+        "description": "Your numeric Telegram User ID (get it from @userinfobot)"
+      }
+    }
+  }
+}
