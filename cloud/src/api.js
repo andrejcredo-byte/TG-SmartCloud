@@ -248,44 +248,6 @@ function formatGeoLabel(country, city) {
   return country || city;
 }
 
-async function ensureAuthLogsTable(db) {
-  await db.prepare(
-    `CREATE TABLE IF NOT EXISTS auth_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      event TEXT NOT NULL,
-      phone TEXT DEFAULT '',
-      ip TEXT DEFAULT '',
-      country TEXT DEFAULT '',
-      city TEXT DEFAULT '',
-      device TEXT DEFAULT '',
-      ua TEXT DEFAULT '',
-      created_at INTEGER NOT NULL
-    )`
-  ).run();
-  await db.prepare("CREATE INDEX IF NOT EXISTS idx_auth_logs_created ON auth_logs(created_at DESC)").run();
-}
-
-async function recordAuthLog(db, request, { event, phone = "" }) {
-  try {
-    const ip = getClientIp(request);
-    const { country, city } = getClientGeo(request);
-    const ua = String(request.headers.get("User-Agent") || "").slice(0, 220);
-    const device = describeDevice(ua);
-    const nowSec = Math.floor(Date.now() / 1000);
-    const stmt = () => db.prepare(
-      `INSERT INTO auth_logs (event, phone, ip, country, city, device, ua, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(event, String(phone || "").slice(0, 40), ip, country, city, device, ua, nowSec).run();
-    try {
-      await stmt();
-    } catch (e) {
-      if (!isMissingTableError(e)) throw e;
-      await ensureAuthLogsTable(db);
-      await stmt();
-    }
-  } catch (_) {}
-}
-
 function normalizePhone(raw) {
   return String(raw || "").replace(/\D+/g, "");
 }
@@ -1254,8 +1216,6 @@ export async function onRequest(context) {
            VALUES (?, ?, ?, 'pending', ?, ?, ?)`
         ).bind(reqToken, ip || "local", device, Number(sent?.message_id || 0), expiresAt, nowSec).run();
 
-        await recordAuthLog(env.DB, request, { event: "tg_sent", phone: "Владелец" });
-
         return json({
           ok: false,
           pending_tg: true,
@@ -1283,12 +1243,6 @@ export async function onRequest(context) {
       const { country, city } = getClientGeo(request);
       const geoStr = formatGeoLabel(country, city);
       const budget = await consumeWrongPhoneBudget(env.DB, nowSec);
-      if (budget.allowLog) {
-        await recordAuthLog(env.DB, request, {
-          event: lockedUntil > 0 ? "locked" : "wrong_phone",
-          phone: rawInputPhone,
-        });
-      }
 
       if (budget.allowTg) {
         const suffix = budget.isLimitNotice ? ct(lang, "tgSpamSuffix") : "";
@@ -1320,7 +1274,6 @@ export async function onRequest(context) {
       ).bind(reqToken).first();
       if (row) {
         await env.DB.prepare("DELETE FROM auth_requests WHERE token = ?").bind(reqToken).run();
-        await recordAuthLog(env.DB, request, { event: "canceled", phone: "Owner" });
         const ownerId = String(env.OWNER_TG_ID || "").trim();
         if (ownerId && row.tg_msg_id) {
           await tgCall(env, "editMessageText", {
@@ -1349,7 +1302,6 @@ export async function onRequest(context) {
       }
       if (row.status === "denied") {
         await env.DB.prepare("DELETE FROM auth_requests WHERE token = ?").bind(reqToken).run();
-        await recordAuthLog(env.DB, request, { event: "denied", phone: "Владелец" });
         return json({ status: "denied" });
       }
       if (row.status === "approved") {
@@ -1359,7 +1311,6 @@ export async function onRequest(context) {
         if (!delRes?.meta?.changes) {
           return json({ status: "expired" });
         }
-        await recordAuthLog(env.DB, request, { event: "approved", phone: "Owner" });
         await saveStoredLang(env.DB, lang);
         const sessionToken = await createSessionToken(env);
         return json({ status: "approved", ok: true }, 200, {
@@ -1470,55 +1421,6 @@ export async function onRequest(context) {
     // 2) Проверка авторизации для всех остальных /api/*
     if (!(await isAuthorized(request, env))) {
       return errorJson(ct(getReqLang(request), "authRequired"), 401);
-    }
-
-    if (method === "GET" && path === "/auth/logs") {
-      let rows = [];
-      try {
-        const { results } = await env.DB.prepare(
-          `SELECT id, event, phone, ip, country, city, device, ua, created_at
-           FROM auth_logs
-           ORDER BY id DESC
-           LIMIT 100`
-        ).all();
-        rows = results || [];
-      } catch (e) {
-        if (!isMissingTableError(e)) throw e;
-        await ensureAuthLogsTable(env.DB);
-      }
-      return json({
-        ok: true,
-        logs: rows,
-        session_ttl_days: Math.round(SESSION_TTL_SEC / 86400),
-      });
-    }
-
-    if (method === "DELETE" && path === "/auth/logs") {
-      try {
-        await env.DB.prepare("DELETE FROM auth_logs").run();
-      } catch (e) {
-        if (!isMissingTableError(e)) throw e;
-      }
-      return json({ ok: true });
-    }
-
-    if (method === "POST" && path === "/auth/revoke-all") {
-      const nowSec = Math.floor(Date.now() / 1000);
-      const setRevoke = () => env.DB.prepare(
-        `INSERT INTO cache_kv (k, v, updated_at) VALUES ('min_session_iat', ?, ?)
-         ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at`
-      ).bind(String(nowSec), nowSec).run();
-      try {
-        await setRevoke();
-      } catch (e) {
-        if (!isMissingTableError(e)) throw e;
-        await ensureCacheTable(env.DB);
-        await setRevoke();
-      }
-      await recordAuthLog(env.DB, request, { event: "revoke_all", phone: "Владелец" });
-      return json({ ok: true, revoked_before: nowSec }, 200, {
-        "Set-Cookie": buildSessionCookie(request, "", 0),
-      });
     }
 
     // 3) Миниатюры из отдельной базы D1 (THUMBS_DB) строго после авторизации

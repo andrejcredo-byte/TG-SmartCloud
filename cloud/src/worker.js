@@ -183,17 +183,6 @@ export async function ensureCloudSchema(env) {
       v TEXT NOT NULL,
       updated_at INTEGER NOT NULL
     )`,
-    `CREATE TABLE IF NOT EXISTS auth_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      event TEXT NOT NULL,
-      phone TEXT DEFAULT '',
-      ip TEXT DEFAULT '',
-      country TEXT DEFAULT '',
-      city TEXT DEFAULT '',
-      device TEXT DEFAULT '',
-      ua TEXT DEFAULT '',
-      created_at INTEGER NOT NULL
-    )`,
     // Trim redundant single-column indexes to cut initial sync D1 writes by ~2.5x
     // while keeping daily D1 reads minimal across all views.
     "CREATE INDEX IF NOT EXISTS idx_items_del_live_taken ON items(deleted_at, is_live_video, taken_at DESC, msg_id DESC)",
@@ -206,7 +195,6 @@ export async function ensureCloudSchema(env) {
     "CREATE INDEX IF NOT EXISTS idx_items_live_video ON items(live_video_id)",
     "CREATE INDEX IF NOT EXISTS idx_items_thumb_path ON items(thumb_path)",
     "CREATE INDEX IF NOT EXISTS idx_album_items_album ON album_items(album_id, item_id)",
-    "CREATE INDEX IF NOT EXISTS idx_auth_logs_created ON auth_logs(created_at DESC)",
     `INSERT INTO cache_kv (k, v, updated_at) VALUES ('schema_version', '${SCHEMA_VERSION}', ${Math.floor(Date.now() / 1000)})
      ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at`,
   ];

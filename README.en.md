@@ -341,6 +341,19 @@ Want to open your gallery from your phone **anywhere** — like a personal iClou
 - *Honest note:* just like Google Drive / iCloud, previews sit on Cloudflare's storage. If you prefer 100% local-only privacy without any third-party cloud, simply skip this optional final step.
 
 <details>
+<summary><b>🔐 Security, sessions, changing your phone, and removing the site</b></summary>
+<br />
+
+- **Wrong-phone attempts:** if someone enters another phone number, sign-in is rejected, an alert goes **straight to your personal Telegram bot** (entered number, IP, city, and device; up to 5 alerts per 5 minutes), and that IP is locked out for **15 minutes** after **5 failed attempts**.
+- **Session length:** **7 days** — after that, the site asks you to confirm again in your Telegram bot.
+- **Single owner:** the site supports one `OWNER_PHONE` and one `OWNER_TG_ID` (where login confirmation buttons are sent).
+- **Changing your phone number:** open your Worker in the Cloudflare dashboard → **Settings → Variables and Secrets** → update **`OWNER_PHONE`** and save. Previous sessions signed in with the old number are invalidated immediately.
+- **Rotating the connection code:** clicking **New Code** on the site (inside the **Phone** window) immediately revokes the old code used by your desktop app.
+- **Removing the cloud site:** delete the Worker and the two D1 databases in Cloudflare — your originals in Telegram and local database on your computer remain untouched.
+
+</details>
+
+<details>
 <summary><b>🤖 Bonus: Copy-Paste AI Prompt for Step-by-Step Help</b></summary>
 
 ```text
