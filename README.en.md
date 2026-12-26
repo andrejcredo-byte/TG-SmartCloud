@@ -37,13 +37,11 @@
 |---|---|
 | <img src="docs/en/demo-map.jpg" alt="Places Map" width="100%" /> | <img src="docs/en/demo-stories.jpg" alt="On This Day Stories" width="100%" /> |
 
-<details>
-<summary><b>📱 View Mobile Interface (iPhone / Android)</b></summary>
-<br />
+### 📱 Mobile Interface (iPhone / Android)
+
 <p align="center">
   <img src="docs/en/demo-mobile.jpg" alt="TG SmartCloud on iPhone" width="320" />
 </p>
-</details>
 
 ---
 

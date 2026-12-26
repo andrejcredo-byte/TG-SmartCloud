@@ -37,13 +37,11 @@
 |---|---|
 | <img src="docs/demo-map.jpg" alt="Карта мест" width="100%" /> | <img src="docs/demo-stories.jpg" alt="Воспоминания и Сторис" width="100%" /> |
 
-<details>
-<summary><b>📱 Посмотреть мобильную версию (iPhone / Android)</b></summary>
-<br />
+### 📱 Мобильная версия (iPhone / Android)
+
 <p align="center">
   <img src="docs/demo-mobile.jpg" alt="Мобильная версия TG SmartCloud на iPhone" width="320" />
 </p>
-</details>
 
 ---
 
