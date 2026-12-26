@@ -11,7 +11,7 @@
 
 <p>
   <img src="https://img.shields.io/badge/OS-macOS%20%7C%20Windows-0a84ff?style=flat-square" alt="macOS & Windows" />
-  <img src="https://img.shields.io/badge/Python-3.10%E2%80%933.14-30d158?style=flat-square" alt="Python 3.10-3.14" />
+  <img src="https://img.shields.io/badge/Python-3.12%E2%80%933.14-30d158?style=flat-square" alt="Python 3.12-3.14" />
   <img src="https://img.shields.io/badge/Cloud-Telegram%20Bot%20API-26A5E4?style=flat-square&logo=telegram&logoColor=white" alt="Telegram Bot API" />
   <img src="https://img.shields.io/badge/Privacy-100%25%20Local-5856d6?style=flat-square" alt="100% Local" />
   <img src="https://img.shields.io/badge/License-MIT-8e8e93?style=flat-square" alt="MIT License" />
@@ -54,7 +54,7 @@
 - **Apple Liquid Glass interface (RU / EN):** two gallery layouts (**By Day | Grid** — continuous iPhone-style feed with a live scroll date), year filter, Favorites, Albums, `#hashtags`, search by filename, date, camera, and tags, with instant `RU | EN` switching on the login screen and inside the app.
 - **Smart views:** **On This Day** Stories, **Places** map with smart clustering (no API keys), **Similar / Duplicates** finder (*Duplicates / Bursts / Similar* + screenshot toggle), and a 24-hour **Recently Deleted** Trash.
 - **Phone access over Wi-Fi** via QR code (plus free **Tailscale HTTPS** for access anywhere in the world).
-- **2-click launch** with no Docker or complex setup (`start.command` on Mac, `start.bat` on Windows).
+- **2-click launch** with no Docker or complex setup (`Start-Mac.command` on Mac, `Start-Windows.bat` on Windows).
 
 > [!NOTE]
 > **100% local and private:** the app runs only on your own computer, with no third-party servers or subscriptions. The only external requests go directly to official `api.telegram.org` (to your own bot) and OSM/Esri map tiles **only** when you open the Places tab (your photos are never sent to any map server). *(The optional Cloudflare 24/7 site at the end of this guide is only enabled if you choose to deploy it to your own account.)*
@@ -95,7 +95,7 @@ Download **[`TG-SmartCloud.zip` from Releases](https://github.com/andrejcredo-by
    xattr -cr 
    ```
    *(Alternative if macOS blocks it: System Settings → Privacy & Security → scroll down → **Open Anyway**.)*
-4. **Double-click `start.command`**.
+4. **Double-click `Start-Mac.command`**.
    - On first run it automatically creates `.venv`, installs dependencies (**1–2 minutes**), and opens `http://localhost:8765`.
    - **Keep the Terminal window open while using the gallery — just minimize it!**
    - If port `8765` is busy, change `"port": 8765` in `data/config.json` (for example to `8766`).
@@ -109,7 +109,7 @@ Download **[`TG-SmartCloud.zip` from Releases](https://github.com/andrejcredo-by
 1. **Install Python 3.12–3.14:** download from **[python.org/downloads/windows](https://www.python.org/downloads/windows/)** and make sure to check **`✅ Add Python to PATH`** on the very first installer screen.
 2. **Before extracting the ZIP:** right-click `TG-SmartCloud.zip` → **Properties → check "Unblock" → OK** *(prevents Windows SmartScreen warnings)*.
 3. Extract the archive to a simple path like **`C:\TG-SmartCloud`**.
-4. **Double-click `start.bat`**.
+4. **Double-click `Start-Windows.bat`**.
    - On first run it automatically creates `.venv`, installs dependencies (**1–2 minutes**), and opens `http://127.0.0.1:8765`.
    - If Windows Firewall asks for permission, allow **Private networks** *(and verify in Windows Settings → Network & Internet → Wi-Fi that your home Wi-Fi is set to "Private network" so your phone can connect)*.
    - **Keep the console window open while using the gallery — just minimize it!**
@@ -148,7 +148,7 @@ The **Upload** window adapts automatically to your device:
    - The app scans the folder (including subfolders) and shows the folder name, how many supported photos/videos were found, and how many other (unsupported) files will be skipped.
    - **Keep folders as albums & Telegram topics:** if subfolders are found (e.g. `2014 Turkey`, `2016 Wedding`), this checkbox turns on automatically — each folder becomes both an **Album** in the gallery and a matching **Topic** in your Telegram group (including large `> 49 MB` videos after sorting). You can also enable it in one click for flat folders.
    - Click **Start upload** — the dialog closes and a **progress bar appears at the top of the gallery** (showing the current file, progress, and **Pause** / **Stop** buttons). Photos appear in your library as they upload.
-   - *Closed the browser tab or stopped mid-upload?* No problem: uploads run inside the TG SmartCloud app window (`start.command` / `start.bat`). If you stop partway through, running the upload again later automatically skips already-uploaded files.
+   - *Closed the browser tab or stopped mid-upload?* No problem: uploads run inside the TG SmartCloud app window (`Start-Mac.command` / `Start-Windows.bat`). If you stop partway through, running the upload again later automatically skips already-uploaded files.
    - **Strictly read-only:** the app **never deletes, moves, or renames** any file in your folder (including Apple `.AAE` sidecars) — your originals remain untouched.
    - **Large videos (>49 MB):** they are **never copied** (**0 extra bytes** on your computer's drive, even from external hard drives!) — the app queues them and lets you paste them into Telegram in batches of up to 50 with one click.
 2. **Secondary method — `inbox/` folder:**

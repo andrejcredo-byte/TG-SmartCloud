@@ -34,7 +34,7 @@ mkdir -p inbox uploaded heavy_files data/thumbs data/video_cache data/old_databa
 case "$PROJECT_DIR" in
   */Downloads*|*/Загрузки*|*"Mobile Documents"*|*iCloud*|*OneDrive*|*YandexDisk*|*Yandex.Disk*|*Dropbox*)
     echo "[WARNING] TG SmartCloud was launched from Downloads or a cloud-synced folder!"
-    echo "          Move the TG-SmartCloud folder to a permanent location (e.g. ~/Documents/TG-SmartCloud)"
+    echo "          Move the TG-SmartCloud folder to a permanent location (e.g. ~/TG-SmartCloud)"
     echo "          and keep it safe — it stores your database and preview cache (~2-4 GB per ~150 GB archive)."
     echo ""
     ;;
@@ -101,8 +101,8 @@ if [ -z "$PYTHON_BIN" ]; then
   echo "Install the lightweight official Python installer (~40 MB, no Xcode needed):"
   echo "  https://www.python.org/downloads/macos/"
   echo ""
-  echo "Recommended version: Python 3.12 or 3.13."
-  echo "After installing, run start.command again."
+  echo "Recommended version: Python 3.12, 3.13, or 3.14."
+  echo "After installing, run Start-Mac.command again."
   pause_and_exit 1
 fi
 
@@ -201,13 +201,13 @@ if [ -n "$MDNS_HOST" ]; then
   echo "iPhone (.local):       http://${MDNS_HOST}.local:${PORT}"
 fi
 echo ""
-echo "Inbox folder:          ${PROJECT_DIR}/inbox"
+echo "Tip: in the gallery, click \"Upload\" -> \"Choose folder\" (originals stay untouched)."
 echo ""
 echo "============================================================"
 echo "  IMPORTANT: Keep this window open while using the gallery"
 echo "  (just minimize it). Press Ctrl+C to stop."
 echo "============================================================"
-echo "caffeinate -i active: your Mac will stay awake during uploads."
+echo "Your Mac will stay awake while this window is open."
 echo ""
 
 (

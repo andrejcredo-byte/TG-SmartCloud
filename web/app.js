@@ -570,6 +570,7 @@ function updateToolsAndLocalUI(data) {
   if ($("logoutBtn")) $("logoutBtn").textContent = state.cloudMode ? t("nav.signOut") : t("nav.switchBot");
   if ($("menuLogoutBtn")) $("menuLogoutBtn").classList.toggle("hidden", !state.cloudMode);
   if ($("openQrBtn")) $("openQrBtn").title = state.cloudMode ? t("topbar.phoneTitleCloud") : t("topbar.phoneTitle");
+  if ($("menuQrBtnLabel")) $("menuQrBtnLabel").textContent = state.cloudMode ? t("mobile.phoneBtn") : t("mobile.phoneBtnLocal");
   if ($("backupFooterStatus")) $("backupFooterStatus").classList.toggle("hidden", state.cloudMode);
   if ($("mobileBackupStatus")) $("mobileBackupStatus").classList.toggle("hidden", state.cloudMode);
   if ($("menuBackupCacheBtn")) $("menuBackupCacheBtn").classList.toggle("hidden", state.cloudMode);

@@ -1338,18 +1338,18 @@ class TestChaosHeavySecurityAndPackaging(ChaosE2ETestBase):
         node_proc = subprocess.run(["node", "-e", node_audit], cwd=str(repo_root), capture_output=True, text=True)
         self.assertEqual(node_proc.returncode, 0, node_proc.stderr)
 
-        # 2) start.command passes bash -n, uses /api/ping and -m pip --version
-        start_sh = repo_root / "start.command"
+        # 2) Start-Mac.command passes bash -n, uses /api/ping and -m pip --version
+        start_sh = repo_root / "Start-Mac.command"
         proc = subprocess.run(["bash", "-n", str(start_sh)], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         sh_text = start_sh.read_text(encoding="utf-8")
         self.assertIn("/api/ping", sh_text)
         self.assertIn("-m pip --version", sh_text)
 
-        # 3) start.bat has strict CRLF endings, avoids cmd /c quote-stripping in for /f, uses /api/ping & -m pip --version
-        bat_bytes = (repo_root / "start.bat").read_bytes()
+        # 3) Start-Windows.bat has strict CRLF endings, avoids cmd /c quote-stripping in for /f, uses /api/ping & -m pip --version
+        bat_bytes = (repo_root / "Start-Windows.bat").read_bytes()
         self.assertIn(b"\r\n", bat_bytes)
-        self.assertNotIn(b"\n", bat_bytes.replace(b"\r\n", b""), "start.bat must use CRLF on every line!")
+        self.assertNotIn(b"\n", bat_bytes.replace(b"\r\n", b""), "Start-Windows.bat must use CRLF on every line!")
         bat_text = bat_bytes.decode("utf-8")
         self.assertIn("/api/ping", bat_text)
         self.assertIn("-m pip --version", bat_text)

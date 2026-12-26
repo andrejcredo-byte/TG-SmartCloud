@@ -93,11 +93,11 @@ if defined PYTHON_FALLBACK (
 
 echo [ERROR] Python 3.10+ was not found on this computer!
 echo.
-echo Download official Python 3.12 or 3.13 from:
+echo Download official Python 3.12-3.14 from:
 echo   https://www.python.org/downloads/windows/
 echo.
 echo IMPORTANT: Check "Add python.exe to PATH" at the bottom of the installer!
-echo After installing, run start.bat again.
+echo After installing, run Start-Windows.bat again.
 echo.
 pause
 exit /b 1
@@ -212,7 +212,7 @@ if exist "data\.launcher_ip.tmp" (
 echo This computer:         http://127.0.0.1:%PORT%
 echo Phone ^(Wi-Fi^):         http://%LAN_IP%:%PORT%
 echo.
-echo Inbox folder:          "%CD%\inbox"
+echo Tip: in the gallery, click "Upload" -^> "Choose folder" ^(originals stay untouched^).
 echo.
 echo If Windows Firewall asks for access, allow Private networks.
 echo.

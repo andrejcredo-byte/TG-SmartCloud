@@ -77,10 +77,10 @@
           <div class="auth-steps-title" data-i18n="auth.stepsTitle">Настройка Telegram за 2 минуты:</div>
           <ol class="auth-steps-list">
             <li data-i18n-html="auth.step1">Откройте <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> → <code>/newbot</code> → скопируйте токен.</li>
-            <li data-i18n-html="auth.step2">Создайте <b>новую приватную группу</b>, сразу добавьте туда <code>@вашего_бота</code> и в настройках группы включите <b>«Темы»</b>.</li>
+            <li data-i18n-html="auth.step2">Создайте <b>новую приватную группу</b>, сразу добавьте туда <code>@вашего_бота</code> и в настройках включите <b>«Темы»</b> <i>(до первого сообщения)</i>.</li>
             <li data-i18n-html="auth.step3">Назначьте бота <b>админом</b> с правами <b>«Управление темами»</b> и <b>«Удаление сообщений»</b>.</li>
-            <li data-i18n-html="auth.step4">Напишите в чат группы любое сообщение — например, <code>Привет</code> или <code>1</code>.</li>
-            <li data-i18n-html="auth.step5">Вставьте токен ниже и нажмите <b>«Подключить»</b>.</li>
+            <li data-i18n-html="auth.step4">Напишите в тему <code>General</code> любое сообщение (например, <code>Привет</code>) и <b>закрепите</b> её вверху.</li>
+            <li data-i18n-html="auth.step5">Вставьте токен ниже и нажмите <b>«Подключить бота и открыть галерею»</b>.</li>
           </ol>
         </div>
         <div class="field">
@@ -286,7 +286,7 @@
           <svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
         </button>
         <button id="menuQrBtn" class="more-menu-item">
-          <span data-i18n="mobile.phoneBtn">Телефон / Код подключения</span>
+          <span id="menuQrBtnLabel" data-i18n="mobile.phoneBtnLocal">Открыть на другом телефоне (QR)</span>
           <svg class="sf-icon" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 5.5h4"/></svg>
         </button>
         <button id="menuRefreshBtn" class="more-menu-item">
@@ -437,7 +437,7 @@
               <span data-i18n="upload.folderTitle">Выбрать папку на компьютере</span>
             </div>
             <div class="upload-card-desc" data-i18n-html="upload.folderDesc">
-              Выберите папку с фото и видео — полоса прогресса с кнопкой паузы появится вверху галереи. <b>Оригиналы останутся на месте.</b>
+              Выберите папку с фото и видео — полоса прогресса с паузой и остановкой появится вверху галереи. <b>Оригиналы останутся на месте.</b>
             </div>
 
             <div id="pickedFolderInfo" class="picked-folder-info hidden">
@@ -452,7 +452,6 @@
                 <span data-i18n="upload.preserveFolders">Сохранить папки как альбомы и темы в Telegram</span>
               </label>
               <div id="pickedFolderAlbumsPreview" class="picked-folder-albums-preview hidden"></div>
-              <div class="picked-folder-safe" data-i18n="upload.folderSafe">Оригиналы останутся на месте</div>
             </div>
 
             <div class="upload-card-actions">
@@ -478,7 +477,7 @@
             </div>
           </div>
 
-          <!-- 3. HEAVY FILES (>49 MB) — COMPLETELY HIDDEN WHILE COUNT IS 0 -->
+          <!-- 3. HEAVY FILES (>50 MB) — COMPLETELY HIDDEN WHILE COUNT IS 0 -->
           <div id="heavyBox" class="inbox-box heavy-box hidden">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <div style="font-weight:600;font-size:14px;" data-i18n="upload.heavyTitle">Большие файлы (более 50 МБ)</div>
@@ -859,9 +858,9 @@
   <div id="appToast" class="app-toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/vendor/leaflet/leaflet.js?v=194"></script>
-  <script src="/i18n.js?v=67"></script>
+  <script src="/i18n.js?v=68"></script>
   <script src="/client-zip.js?v=1"></script>
   <script src="/cloud-auth.js?v=1"></script>
-  <script src="/app.js?v=76"></script>
+  <script src="/app.js?v=77"></script>
 </body>
 </html>
