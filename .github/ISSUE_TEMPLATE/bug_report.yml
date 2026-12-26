@@ -15,7 +15,7 @@ body:
       options:
         - "macOS (локально / local)"
         - "Windows (локально / local)"
-        - "Телефон по Wi-Fi / Tailscale"
+        - "Телефон по Wi-Fi / Phone over Wi-Fi"
         - "Cloudflare 24/7"
     validations:
       required: true

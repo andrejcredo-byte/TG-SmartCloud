@@ -325,7 +325,7 @@
       "trash.infoCloud": "Файлы хранятся здесь <b>24 часа</b> (либо удалите сразу кнопкой «Очистить корзину»). Пока они тут, оригиналы остаются в Telegram.",
       "sim.searchingDescCloud": "Сравниваю превью фотографий",
       "qr.selectIpAria": "Выберите Wi-Fi IP",
-      "qr.hints": '<div><b>iPhone (Safari):</b> «Поделиться → На экран «Домой»» — откроется на весь экран. Скачанные оригиналы попадают в <b>«Файлы → Загрузки»</b> (оттуда их легко сохранить в «Фото»).</div><div style="margin-top:6px;"><b>Android (Chrome):</b> «Меню → Добавить на гл. экран» (в домашнем Wi-Fi откроется со строкой адреса).</div><div style="margin-top:6px;"><b>Вне дома (iPhone и Android):</b> подключите бесплатный <b>Tailscale</b> — появится доступ из любой точки мира, режим приложения на Android и сохранение прямо в «Фото» на iPhone.</div><div class="qr-wifi-warn">⚠️ В домашней сети галерея открывается без пароля — не запускайте её в общественном Wi-Fi.</div>',
+      "qr.hints": '<div><b>iPhone (Safari):</b> «Поделиться → На экран «Домой»» — откроется на весь экран. Скачанные оригиналы попадают в <b>«Файлы → Загрузки»</b> (оттуда их легко сохранить в «Фото»).</div><div style="margin-top:6px;"><b>Android (Chrome):</b> «Меню → Добавить на гл. экран» (в домашнем Wi-Fi откроется со строкой адреса).</div><div style="margin-top:6px;"><b>Вне дома (iPhone и Android):</b> переключитесь на вкладку <b>Cloudflare 24/7</b> выше — личный сайт работает, даже когда компьютер выключен.</div><div class="qr-wifi-warn">⚠️ В домашней сети галерея открывается без пароля — не запускайте её в общественном Wi-Fi.</div>',
 
       // Telegram fallback modal & Lightbox & Info sheet
       "tg.title": "Открыть в Telegram",
@@ -816,7 +816,7 @@
       "trash.infoCloud": "Items stay here for <b>24 hours</b> (or delete immediately with “Empty Trash”). While here, originals remain in Telegram.",
       "sim.searchingDescCloud": "Comparing photo previews",
       "qr.selectIpAria": "Select Wi-Fi IP",
-      "qr.hints": '<div><b>iPhone (Safari):</b> “Share → Add to Home Screen” opens full screen. Downloaded originals go to <b>Files → Downloads</b> (then tap Share → Save to Photos).</div><div style="margin-top:6px;"><b>Android (Chrome):</b> “Menu → Add to Home screen” (over home Wi-Fi it opens with the browser address bar).</div><div style="margin-top:6px;"><b>Away from home (iPhone &amp; Android):</b> connect free <b>Tailscale</b> for anywhere access, full-screen app mode on Android, and direct Save to Photos on iPhone.</div><div class="qr-wifi-warn">⚠️ On your home network the gallery opens without a password — do not run it on public Wi-Fi.</div>',
+      "qr.hints": '<div><b>iPhone (Safari):</b> “Share → Add to Home Screen” opens full screen. Downloaded originals go to <b>Files → Downloads</b> (then tap Share → Save to Photos).</div><div style="margin-top:6px;"><b>Android (Chrome):</b> “Menu → Add to Home screen” (over home Wi-Fi it opens with the browser address bar).</div><div style="margin-top:6px;"><b>Away from home (iPhone &amp; Android):</b> switch to the <b>Cloudflare 24/7</b> tab above for a personal site that works even when your computer is off.</div><div class="qr-wifi-warn">⚠️ On your home network the gallery opens without a password — do not run it on public Wi-Fi.</div>',
 
       // Telegram fallback modal & Lightbox & Info sheet
       "tg.title": "Open in Telegram",

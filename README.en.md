@@ -51,7 +51,7 @@
 - **Auto-organized Telegram folders:** monthly topics (`2025 — December`), dedicated `Screenshots` topic, or **keep your computer folders as matching Albums & Telegram topics** (ideal for old archives like `2014 Turkey`, `2016 Wedding`), plus automatic cleanup of empty folders.
 - **Apple Liquid Glass interface (RU / EN):** two gallery layouts (**By Day | Grid** — continuous iPhone-style feed with a live scroll date), year filter, Favorites, Albums, `#hashtags`, search by filename, date, camera, and tags, with instant `RU | EN` switching on the login screen and inside the app.
 - **Smart views:** **On This Day** Stories, **Places** map with smart clustering (no API keys), **Similar / Duplicates** finder (*Duplicates / Bursts / Similar* + screenshot toggle), and a 24-hour **Recently Deleted** Trash.
-- **Phone access over Wi-Fi** via QR code (plus free **Tailscale HTTPS** for access anywhere in the world).
+- **Phone access over Wi-Fi** via QR code (plus optional **Cloudflare 24/7** below for access anywhere).
 - **2-click launch** with no Docker or complex setup (`Start-Mac.command` on Mac, `Start-Windows.bat` on Windows).
 
 > [!NOTE]
@@ -222,7 +222,7 @@ Telegram bots have two built-in Telegram limits: uploading via a bot — **up to
 </details>
 
 <details>
-<summary><b>📱 Phone access over Wi-Fi &amp; away from home (free Tailscale HTTPS)</b></summary>
+<summary><b>📱 Phone access over home Wi-Fi (QR code)</b></summary>
 <br />
 
 ### Over home Wi-Fi
@@ -230,18 +230,10 @@ Telegram bots have two built-in Telegram limits: uploading via a bot — **up to
 2. If your PC has multiple network interfaces (e.g. a VPN), switch the IP right inside the QR dialog.
 3. On **Mac + iPhone**, switch to the **`.local`** tab (`http://YourMac.local:8765`) — it keeps working even if your router changes IPs.
 
-### Honest notes: iPhone vs Android over home Wi-Fi
-- **iPhone (use Safari):** *Share → Add to Home Screen* opens full-screen without the address bar. Over local `HTTP`, downloaded originals save to **Files → Downloads** *(tap Share → Save to Photos from there)*.
-- **Android (Chrome):** *Menu → Add to Home screen*. Over local `HTTP`, Chrome keeps its address bar; true full-screen PWA app mode turns on automatically over `HTTPS` via Tailscale below.
-
-### 🌐 Access from anywhere in the world for $0
-1. Install free **[Tailscale](https://tailscale.com/)** on your home computer and phone (same account).
-2. Run one command on your computer:
-   ```bash
-   tailscale serve --bg 8765
-   ```
-3. You get a private `https://<pc-name>.<tailnet>.ts.net` URL — full HTTPS (true PWA on Android + direct "Save to Photos" on iPhone), accessible **only** by your devices.  
-   *(Your home computer just needs to stay powered on.)*
+### Notes for iPhone & Android over home Wi-Fi
+- **iPhone (use Safari):** *Share → Add to Home Screen* opens full-screen without the address bar. Downloaded originals save to **Files → Downloads** *(tap Share → Save to Photos from there)*.
+- **Android (Chrome):** *Menu → Add to Home screen*. Over local `HTTP`, Chrome creates a shortcut with the browser address bar.
+- **Need access away from home (even when your PC is off)?** Switch to the **Cloudflare 24/7** tab in the Phone window — full setup guide is at the bottom of this README.
 
 </details>
 
