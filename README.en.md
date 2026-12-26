@@ -49,7 +49,7 @@
 
 ## ✨ Key Features
 
-- **Uncompressed originals:** HEIC, JPG, PNG, RAW (DNG/ARW/CR2/CR3/NEF/ORF/RW2/PEF/SRW/RAF), GIF, WebP, MOV, MP4, AVI, MKV, WMV, MPG, MTS, FLV + automatic **iPhone Live Photo** pairing into a single tile.
+- **Uncompressed originals:** HEIC, JPG, PNG, BMP, TIFF, RAW (DNG/ARW/CR2/CR3/NEF/ORF/RW2/PEF/SRW/RAF/RAW), GIF, WebP, MOV, MP4, M4V, WebM, 3GP, AVI, MKV, WMV, MPG/MPEG, MTS/M2TS, FLV, VOB, ASF, OGV + automatic **iPhone Live Photo** pairing into a single tile.
 - **Auto-organized Telegram folders:** monthly topics (`2025 — December`), dedicated `Screenshots` topic, or **keep your computer folders as matching Albums & Telegram topics** (ideal for old archives like `2014 Turkey`, `2016 Wedding`), plus automatic cleanup of empty folders.
 - **Apple Liquid Glass interface (RU / EN):** two gallery layouts (**By Day | Grid** — continuous iPhone-style feed with a live scroll date), year filter, Favorites, Albums, `#hashtags`, search by filename, date, camera, and tags, with instant `RU | EN` switching on the login screen and inside the app.
 - **Smart views:** **On This Day** Stories, **Places** map with smart clustering (no API keys), **Similar / Duplicates** finder (*Duplicates / Bursts / Similar* + screenshot toggle), and a 24-hour **Recently Deleted** Trash.
@@ -66,7 +66,7 @@
 > [!IMPORTANT]
 > 1. **You need a NEW private group with Topics** — Telegram bots cannot read old message history from existing groups.
 > 2. **Golden rule:** upload and delete photos **only through TG SmartCloud**, not manually in Telegram chat (the only exception is the `📥 Files > 50 MB` topic).
-> 3. **For videos over 49 MB**, you will need **Telegram Desktop** installed on your computer (so they can be sent without compression).
+> 3. **For videos over 50 MB**, you will need **Telegram Desktop** installed on your computer (so they can be sent without compression).
 
 > [!WARNING]
 > - **Move the `TG-SmartCloud` folder out of Downloads and keep it safe!** Extract it to a permanent local path without special characters (`~/TG-SmartCloud` on Mac or `C:\TG-SmartCloud` on Windows) — **NOT** in Downloads and **NOT** in iCloud Drive / OneDrive / Dropbox.
@@ -130,7 +130,7 @@ Follow these steps in **exact order** so connection succeeds on the first try:
    **Pin the `General` topic at the top of the group right away** *(long-press on phone or right-click on desktop → **Pin**)* — that way it won't get buried under dozens of album topics if you ever need to reconnect the bot. *(After your first backup, it's also handy to pin the **`Backup`** topic the same way.)*
 6. Paste your bot token into **TG SmartCloud** *(you can switch `RU | EN` right in the top-right corner before connecting)* and click **Connect bot and open gallery**.
 
-> 💡 **If you see Error 400 when reconnecting later:** Telegram only keeps bot updates for 24 hours. Just send a fresh message (`Hello`) in the `General` topic of your group and click **Connect bot and open gallery** again.
+> 💡 **If you see Error 400 when reconnecting later:** Telegram only keeps bot updates for 24 hours. Send a fresh message (`Hello`) in **any topic** of your group (e.g. your pinned `General` topic) and click **Connect bot and open gallery** again.
 
 ---
 
@@ -201,11 +201,11 @@ The **Upload** window adapts automatically to your device:
 <summary><b>🎬 Large videos &gt; 49 MB and the 20 MB limit (+ Windows notes)</b></summary>
 <br />
 
-Telegram bots have two built-in Telegram limits: uploading via a bot — **up to 50 MB** (`49 MB` threshold), downloading/streaming via a bot — **up to 20 MB**.
+Telegram bots have two built-in Telegram limits: uploading via a bot — **up to 50 MB**, downloading/streaming via a bot — **up to 20 MB**. *(The app keeps a small safety margin of ~47–49 MB because macOS and Windows count megabytes differently — binary MiB vs decimal MB — so videos right near 50 MB route safely to the large-files queue.)*
 
 ### How to upload videos > 49 MB uncompressed (up to 2 GB / 4 GB with Premium)
 1. Any video over 49 MB automatically joins the unified **Large files (over 50 MB)** card inside **Upload** *(files from a chosen PC folder or external drive stay untouched in place — zero extra disk space used)*.
-2. Click **Prepare & start sorting** — a **`📥 Files > 50 MB`** topic opens in your Telegram group, and the button switches to **📋 Copy files** (in batches of up to **50** per click).
+2. Click **Prepare & start sorting** — a **`📥 Files > 50 MB`** topic opens in your Telegram group, and the button switches to **📋 Copy …** (in batches of up to **50** per click, showing the live range).
 3. Click **📋 Copy…** → open **`📥 Files > 50 MB`** in Telegram → paste (**`⌘V`** → `•••` → **Send without compression** on Mac, or **`Ctrl+V`** → **as File** on Windows) → **Send**.
 4. If you have more than 50 files, click again for the next batch (`51–100`, etc.) right away **without waiting** for the first batch to finish — Telegram uploads the whole queue in the background.
 5. The bot reads the shooting date (or folder album if folder preservation was enabled), moves each video into its proper month or folder topic (~15–20/min), removes the temporary message, and replies *"✅ All large files sorted!"* *(your originals on your drive or external HDD are never touched)*.
@@ -304,7 +304,7 @@ Want to open your gallery from your phone **anywhere** — like a personal iClou
 > **What you'll need beforehand (all free, no credit card):**
 > - A **Cloudflare** account (hosts your site and compressed preview DB).
 > - A **GitHub** (or GitLab) account — when you click the button, Cloudflare copies **only the site code template** into your own repo (no photos, passwords, or tokens are ever stored there; you can tick **Create private Git repository** to keep it private).
-> - **Important order:** upload your big photo/video archives **from the local desktop app first**. The cloud site is designed for **24/7 viewing** and quick single uploads from your phone — don't upload thousands of files through the site.
+> - **Important order:** upload your big photo/video archives **from the local desktop app first**. Sync is currently **one-way (PC → cloud site)**: the site is designed for **24/7 viewing** and quick single photo uploads from your phone *(direct cloud browser uploads do not extract video posters or EXIF/GPS, and changes made on the cloud site do not sync back to your PC database)*.
 
 ### Setup in 3 Click-Only Steps (No Terminal)
 
@@ -318,7 +318,7 @@ Want to open your gallery from your phone **anywhere** — like a personal iClou
    - `OWNER_TG_ID` — **digits only** (not `@username` — get yours in a second from [@userinfobot](https://t.me/userinfobot)).
    - All internal secrets, database tables, and the Telegram login bot webhook are created and configured **automatically**.
 3. **First, open your bot DM in Telegram and tap `Start`** — without this, Telegram blocks the bot from sending you login approval buttons.
-   - Then open your new `*.workers.dev` site → sign in with your phone number and confirm in your Telegram bot → tap **Phone** → copy the site URL and **Connection Code** back into the desktop app → click **Send to Site**.
+   - Then open your new `*.workers.dev` site → sign in with your phone number and confirm in your Telegram bot → tap **Phone** *(on mobile: **`⋯` menu → Phone / Connection Code**, where **Sign out** also lives)* → copy the site URL and **Connection Code** back into the desktop app → click **Send to Site**.
    - A **live progress bar** tracks syncing of **only metadata and compressed `400px` previews** (originals are already in Telegram!).
    - On your phone, tap **Share → Add to Home Screen** for a full-screen app experience.
    - Tapping a photo instantly displays the preview and smoothly loads the **crisp full original from Telegram** on top (for files up to 20 MB).

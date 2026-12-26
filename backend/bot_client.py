@@ -44,7 +44,6 @@ from .config import (
     format_telegram_link,
     format_telegram_topic_link,
     load_config,
-    save_config,
     update_config,
 )
 from .media import (
@@ -170,19 +169,23 @@ def _unique_dest_path(target_dir: Path, filename: str) -> Path:
         return target_dir / f"{stem}_{uuid.uuid4().hex[:8]}{suffix}"
 
 
+_LOG_LOCK = threading.Lock()
+
+
 def _log_event(msg: str) -> None:
     try:
         ensure_directories()
-        if LOG_PATH.exists() and LOG_PATH.stat().st_size > LOG_MAX_BYTES:
-            rotated = LOG_PATH.with_name("upload.log.1")
-            try:
-                os.replace(LOG_PATH, rotated)
-            except OSError:
-                pass
         ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         safe_msg = redact_token(msg)
-        with LOG_PATH.open("a", encoding="utf-8") as f:
-            f.write(f"[{ts}] {safe_msg}\n")
+        with _LOG_LOCK:
+            if LOG_PATH.exists() and LOG_PATH.stat().st_size > LOG_MAX_BYTES:
+                rotated = LOG_PATH.with_name("upload.log.1")
+                try:
+                    os.replace(LOG_PATH, rotated)
+                except OSError:
+                    pass
+            with LOG_PATH.open("a", encoding="utf-8") as f:
+                f.write(f"[{ts}] {safe_msg}\n")
     except Exception:
         pass
 
@@ -197,7 +200,7 @@ def _is_webhook_conflict_error(err: Exception) -> bool:
         "webhook is active" in low
         or "can't use getupdates" in low
         or "http 409" in low
-        or "conflict" in low
+        or "409 conflict" in low
     )
 
 
@@ -296,7 +299,7 @@ class TGBotManager:
         self._heavy_prepare_lock = asyncio.Lock()
         self._upload_done_event = asyncio.Event()
         self._upload_done_event.set()
-        self._inflight_hashes: set[str] = set()
+        self._inflight_hashes: Dict[str, asyncio.Event] = {}
         self._active_uploads: int = 0
         self.paused: bool = False
         self.stop_requested: bool = False
@@ -1054,15 +1057,22 @@ class TGBotManager:
             }
 
         sha = await asyncio.to_thread(compute_sha256, file_path)
-        async with self._inflight_lock:
-            existing_id = db.find_item_id_by_sha_or_meta(sha, meta["filename"], meta["file_size"])
-            if sha in self._inflight_hashes or existing_id is not None:
-                if existing_id is not None and clean_album:
-                    await asyncio.to_thread(self._ensure_item_in_album, clean_album, existing_id)
-                if should_finalize:
-                    self._finalize_local_file(file_path, meta, delete_after=effective_delete)
-                return {"status": "skipped", "reason": "duplicate", "filename": meta["filename"]}
-            self._inflight_hashes.add(sha)
+        while True:
+            wait_evt: Optional[asyncio.Event] = None
+            async with self._inflight_lock:
+                existing_id = db.find_item_id_by_sha_or_meta(sha, meta["filename"], meta["file_size"])
+                if existing_id is not None:
+                    if clean_album:
+                        await asyncio.to_thread(self._ensure_item_in_album, clean_album, existing_id)
+                    if should_finalize:
+                        self._finalize_local_file(file_path, meta, delete_after=effective_delete)
+                    return {"status": "skipped", "reason": "duplicate", "filename": meta["filename"]}
+                wait_evt = self._inflight_hashes.get(sha)
+                if wait_evt is None:
+                    self._inflight_hashes[sha] = asyncio.Event()
+                    break
+            # Another worker is uploading the exact same file right now — wait so we don't drop its album link or finalize early
+            await wait_evt.wait()
 
         self._active_uploads += 1
         try:
@@ -1271,7 +1281,9 @@ class TGBotManager:
         finally:
             self._active_uploads = max(0, self._active_uploads - 1)
             async with self._inflight_lock:
-                self._inflight_hashes.discard(sha)
+                evt = self._inflight_hashes.pop(sha, None)
+                if evt is not None:
+                    evt.set()
 
     def _get_bot_file_id(self, msg_id: int) -> Optional[str]:
         with db.get_conn() as conn:
@@ -1313,15 +1325,16 @@ class TGBotManager:
                 if isinstance(best, dict) and best.get("file_id"):
                     file_id = str(best["file_id"])
             if file_id:
-                with db.get_conn() as conn:
+                with db.write_conn() as conn:
                     if item_id is not None:
                         conn.execute("UPDATE items SET bot_file_id = ? WHERE id = ?", (file_id, int(item_id)))
                     else:
                         conn.execute("UPDATE items SET bot_file_id = ? WHERE msg_id = ?", (file_id, int(msg_id)))
+                    db._append_meta_msg_ids(conn, "cloud_sync_dirty_msg_ids", [int(msg_id)])
                 return file_id
             return None
         except Exception as e:
-            log.warning("Не удалось восстановить bot_file_id для msg_id=%s: %s", msg_id, e)
+            _log_event(f"Failed to recover bot_file_id for msg_id={msg_id}: {e}")
             return None
         finally:
             if fwd_msg_id:
@@ -1716,6 +1729,149 @@ class TGBotManager:
                 files.append(p)
         return files
 
+    async def _run_upload_batch_background(
+        self,
+        *,
+        files: List[Path],
+        tags: str,
+        start_text: str,
+        move_after: bool,
+        delete_after: bool,
+        read_only: bool,
+        source_folder: Optional[Path],
+        preserve_folders: bool,
+    ) -> None:
+        """Shared background uploader for both inbox/ and read-only external folders."""
+        if not files:
+            return
+        cfg = load_config()
+        concurrency = max(1, min(4, int(cfg.get("upload_concurrency", 3))))
+
+        self.paused = False
+        self.stop_requested = False
+        self._stop_event = asyncio.Event()
+        self.upload_state.update(
+            {
+                "running": True,
+                "paused": False,
+                "stopped": False,
+                "total": len(files),
+                "done": 0,
+                "skipped": 0,
+                "failed": 0,
+                "heavy": 0,
+                "current_file": "",
+                "status_text": start_text,
+                "last_error": "",
+            }
+        )
+
+        heavy_added = 0
+        queue: asyncio.Queue[Path] = asyncio.Queue()
+        for fp in files:
+            queue.put_nowait(fp)
+
+        async def _worker() -> None:
+            nonlocal heavy_added
+            while not self.stop_requested:
+                try:
+                    fp = queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    return
+                try:
+                    while self.paused and not self.stop_requested:
+                        self.upload_state["paused"] = True
+                        done_so_far = (
+                            self.upload_state["done"]
+                            + self.upload_state["skipped"]
+                            + self.upload_state["failed"]
+                            + self.upload_state["heavy"]
+                        )
+                        self.upload_state["status_text"] = bt("upload_paused_progress", done=done_so_far, total=len(files))
+                        try:
+                            await self._sleep_interruptible(0.5, check_stop=True)
+                        except _UploadStoppedError:
+                            return
+                    if self.stop_requested:
+                        return
+                    self.upload_state["paused"] = False
+                    try:
+                        await self._wait_flood_if_needed(check_stop=True)
+                    except _UploadStoppedError:
+                        return
+
+                    self.upload_state["current_file"] = fp.name
+                    folder_hint = resolve_folder_album_name(source_folder, fp) if source_folder else None
+                    folder_album = folder_hint if (source_folder and preserve_folders) else None
+                    try:
+                        res = await self.upload_single_file(
+                            fp,
+                            custom_tags=tags,
+                            move_after=move_after,
+                            delete_after=delete_after,
+                            read_only=read_only,
+                            folder_album=folder_album,
+                            folder_hint=folder_hint,
+                            check_stop=True,
+                        )
+                        st = res.get("status")
+                        if st == "skipped":
+                            self.upload_state["skipped"] += 1
+                        elif st == "heavy_file":
+                            heavy_added += 1
+                            self.upload_state["heavy"] += 1
+                        else:
+                            self.upload_state["done"] += 1
+                    except _UploadStoppedError:
+                        return
+                    except Exception as e:
+                        self.upload_state["failed"] += 1
+                        self.upload_state["last_error"] = f"{fp.name}: {redact_token(str(e))}"
+                    processed = (
+                        self.upload_state["done"]
+                        + self.upload_state["skipped"]
+                        + self.upload_state["failed"]
+                        + self.upload_state["heavy"]
+                    )
+                    if not self.stop_requested and not self.paused:
+                        self.upload_state["status_text"] = bt("upload_progress", processed=processed, total=len(files), name=fp.name)
+                finally:
+                    queue.task_done()
+
+        try:
+            workers = [asyncio.create_task(_worker()) for _ in range(min(concurrency, len(files)))]
+            await asyncio.gather(*workers)
+            if self.upload_state["done"] > 0:
+                await asyncio.to_thread(db.pair_live_photos)
+        finally:
+            was_stopped = self.stop_requested
+            self.stop_requested = False
+            self.paused = False
+            self._stop_event = None
+            self.upload_state["running"] = False
+            self.upload_state["paused"] = False
+            self.upload_state["stopped"] = was_stopped
+            self.upload_state["current_file"] = ""
+            if was_stopped:
+                key = "upload_stopped_heavy" if heavy_added > 0 else "upload_stopped"
+            else:
+                key = "upload_done_heavy" if heavy_added > 0 else "upload_done"
+            self.upload_state["status_text"] = bt(
+                key,
+                done=self.upload_state["done"],
+                skipped=self.upload_state["skipped"],
+                failed=self.upload_state["failed"],
+                heavy=heavy_added,
+            )
+            _log_event(self.upload_state["status_text"])
+            if self.upload_state["done"] > 0:
+                self.schedule_auto_backup(delay_sec=5.0)
+                try:
+                    from .cloud_sync import cloud_sync_manager
+                    cloud_sync_manager.maybe_start_auto_sync()
+                except Exception:
+                    pass
+
     async def process_inbox_background(self, tags: str = "") -> None:
         async with self._upload_start_lock:
             if self.upload_state["running"]:
@@ -1727,129 +1883,17 @@ class TGBotManager:
             if not files:
                 return
             cfg = load_config()
-            move_after = bool(cfg.get("move_after_upload", True))
-            delete_after = bool(cfg.get("delete_after_upload", False))
             concurrency = max(1, min(4, int(cfg.get("upload_concurrency", 3))))
-
-            self.paused = False
-            self.stop_requested = False
-            self._stop_event = asyncio.Event()
-            self.upload_state.update(
-                {
-                    "running": True,
-                    "paused": False,
-                    "stopped": False,
-                    "total": len(files),
-                    "done": 0,
-                    "skipped": 0,
-                    "failed": 0,
-                    "heavy": 0,
-                    "current_file": "",
-                    "status_text": bt("upload_starting_inbox", total=len(files), conc=concurrency),
-                    "last_error": "",
-                }
+            await self._run_upload_batch_background(
+                files=files,
+                tags=tags,
+                start_text=bt("upload_starting_inbox", total=len(files), conc=concurrency),
+                move_after=bool(cfg.get("move_after_upload", True)),
+                delete_after=bool(cfg.get("delete_after_upload", False)),
+                read_only=False,
+                source_folder=None,
+                preserve_folders=False,
             )
-
-            heavy_added = 0
-            queue: asyncio.Queue[Path] = asyncio.Queue()
-            for fp in files:
-                queue.put_nowait(fp)
-
-            async def _worker() -> None:
-                nonlocal heavy_added
-                while not self.stop_requested:
-                    try:
-                        fp = queue.get_nowait()
-                    except asyncio.QueueEmpty:
-                        return
-                    try:
-                        while self.paused and not self.stop_requested:
-                            self.upload_state["paused"] = True
-                            done_so_far = (
-                                self.upload_state["done"]
-                                + self.upload_state["skipped"]
-                                + self.upload_state["failed"]
-                                + self.upload_state["heavy"]
-                            )
-                            self.upload_state["status_text"] = bt("upload_paused_progress", done=done_so_far, total=len(files))
-                            try:
-                                await self._sleep_interruptible(0.5, check_stop=True)
-                            except _UploadStoppedError:
-                                return
-                        if self.stop_requested:
-                            return
-                        self.upload_state["paused"] = False
-                        try:
-                            await self._wait_flood_if_needed(check_stop=True)
-                        except _UploadStoppedError:
-                            return
-
-                        self.upload_state["current_file"] = fp.name
-                        try:
-                            res = await self.upload_single_file(
-                                fp,
-                                custom_tags=tags,
-                                move_after=move_after,
-                                delete_after=delete_after,
-                                check_stop=True,
-                            )
-                            st = res.get("status")
-                            if st == "skipped":
-                                self.upload_state["skipped"] += 1
-                            elif st == "heavy_file":
-                                heavy_added += 1
-                                self.upload_state["heavy"] += 1
-                            else:
-                                self.upload_state["done"] += 1
-                        except _UploadStoppedError:
-                            return
-                        except Exception as e:
-                            self.upload_state["failed"] += 1
-                            self.upload_state["last_error"] = f"{fp.name}: {redact_token(str(e))}"
-                        processed = (
-                            self.upload_state["done"]
-                            + self.upload_state["skipped"]
-                            + self.upload_state["failed"]
-                            + self.upload_state["heavy"]
-                        )
-                        if not self.stop_requested:
-                            self.upload_state["status_text"] = bt("upload_progress", processed=processed, total=len(files), name=fp.name)
-                    finally:
-                        queue.task_done()
-
-            try:
-                workers = [asyncio.create_task(_worker()) for _ in range(min(concurrency, len(files)))]
-                await asyncio.gather(*workers)
-                if self.upload_state["done"] > 0:
-                    await asyncio.to_thread(db.pair_live_photos)
-            finally:
-                was_stopped = self.stop_requested
-                self.stop_requested = False
-                self.paused = False
-                self._stop_event = None
-                self.upload_state["running"] = False
-                self.upload_state["paused"] = False
-                self.upload_state["stopped"] = was_stopped
-                self.upload_state["current_file"] = ""
-                if was_stopped:
-                    key = "upload_stopped_heavy" if heavy_added > 0 else "upload_stopped"
-                else:
-                    key = "upload_done_heavy" if heavy_added > 0 else "upload_done"
-                self.upload_state["status_text"] = bt(
-                    key,
-                    done=self.upload_state["done"],
-                    skipped=self.upload_state["skipped"],
-                    failed=self.upload_state["failed"],
-                    heavy=heavy_added,
-                )
-                _log_event(self.upload_state["status_text"])
-                if self.upload_state["done"] > 0:
-                    self.schedule_auto_backup(delay_sec=5.0)
-                    try:
-                        from .cloud_sync import cloud_sync_manager
-                        cloud_sync_manager.maybe_start_auto_sync()
-                    except Exception:
-                        pass
         finally:
             self.upload_state["running"] = False
             self._upload_done_event.set()
@@ -1876,133 +1920,16 @@ class TGBotManager:
             )
             if not files:
                 return
-            cfg = load_config()
-            concurrency = max(1, min(4, int(cfg.get("upload_concurrency", 3))))
-
-            self.paused = False
-            self.stop_requested = False
-            self._stop_event = asyncio.Event()
-            self.upload_state.update(
-                {
-                    "running": True,
-                    "paused": False,
-                    "stopped": False,
-                    "total": len(files),
-                    "done": 0,
-                    "skipped": 0,
-                    "failed": 0,
-                    "heavy": 0,
-                    "current_file": "",
-                    "status_text": bt("upload_starting_folder", total=len(files), name=(folder.name or str(folder))),
-                    "last_error": "",
-                }
+            await self._run_upload_batch_background(
+                files=files,
+                tags=tags,
+                start_text=bt("upload_starting_folder", total=len(files), name=(folder.name or str(folder))),
+                move_after=False,
+                delete_after=False,
+                read_only=True,
+                source_folder=folder,
+                preserve_folders=preserve_folders,
             )
-
-            heavy_added = 0
-            queue: asyncio.Queue[Path] = asyncio.Queue()
-            for fp in files:
-                queue.put_nowait(fp)
-
-            async def _worker() -> None:
-                nonlocal heavy_added
-                while not self.stop_requested:
-                    try:
-                        fp = queue.get_nowait()
-                    except asyncio.QueueEmpty:
-                        return
-                    try:
-                        while self.paused and not self.stop_requested:
-                            self.upload_state["paused"] = True
-                            done_so_far = (
-                                self.upload_state["done"]
-                                + self.upload_state["skipped"]
-                                + self.upload_state["failed"]
-                                + self.upload_state["heavy"]
-                            )
-                            self.upload_state["status_text"] = bt("upload_paused_progress", done=done_so_far, total=len(files))
-                            try:
-                                await self._sleep_interruptible(0.5, check_stop=True)
-                            except _UploadStoppedError:
-                                return
-                        if self.stop_requested:
-                            return
-                        self.upload_state["paused"] = False
-                        try:
-                            await self._wait_flood_if_needed(check_stop=True)
-                        except _UploadStoppedError:
-                            return
-
-                        self.upload_state["current_file"] = fp.name
-                        folder_album = resolve_folder_album_name(folder, fp) if preserve_folders else None
-                        folder_hint = resolve_folder_album_name(folder, fp)
-                        try:
-                            res = await self.upload_single_file(
-                                fp,
-                                custom_tags=tags,
-                                move_after=False,
-                                delete_after=False,
-                                read_only=True,
-                                folder_album=folder_album,
-                                folder_hint=folder_hint,
-                                check_stop=True,
-                            )
-                            st = res.get("status")
-                            if st == "skipped":
-                                self.upload_state["skipped"] += 1
-                            elif st == "heavy_file":
-                                heavy_added += 1
-                                self.upload_state["heavy"] += 1
-                            else:
-                                self.upload_state["done"] += 1
-                        except _UploadStoppedError:
-                            return
-                        except Exception as e:
-                            self.upload_state["failed"] += 1
-                            self.upload_state["last_error"] = f"{fp.name}: {redact_token(str(e))}"
-                        processed = (
-                            self.upload_state["done"]
-                            + self.upload_state["skipped"]
-                            + self.upload_state["failed"]
-                            + self.upload_state["heavy"]
-                        )
-                        if not self.stop_requested:
-                            self.upload_state["status_text"] = bt("upload_progress", processed=processed, total=len(files), name=fp.name)
-                    finally:
-                        queue.task_done()
-
-            try:
-                workers = [asyncio.create_task(_worker()) for _ in range(min(concurrency, len(files)))]
-                await asyncio.gather(*workers)
-                if self.upload_state["done"] > 0:
-                    await asyncio.to_thread(db.pair_live_photos)
-            finally:
-                was_stopped = self.stop_requested
-                self.stop_requested = False
-                self.paused = False
-                self._stop_event = None
-                self.upload_state["running"] = False
-                self.upload_state["paused"] = False
-                self.upload_state["stopped"] = was_stopped
-                self.upload_state["current_file"] = ""
-                if was_stopped:
-                    key = "upload_stopped_heavy" if heavy_added > 0 else "upload_stopped"
-                else:
-                    key = "upload_done_heavy" if heavy_added > 0 else "upload_done"
-                self.upload_state["status_text"] = bt(
-                    key,
-                    done=self.upload_state["done"],
-                    skipped=self.upload_state["skipped"],
-                    failed=self.upload_state["failed"],
-                    heavy=heavy_added,
-                )
-                _log_event(self.upload_state["status_text"])
-                if self.upload_state["done"] > 0:
-                    self.schedule_auto_backup(delay_sec=5.0)
-                    try:
-                        from .cloud_sync import cloud_sync_manager
-                        cloud_sync_manager.maybe_start_auto_sync()
-                    except Exception:
-                        pass
         finally:
             self.upload_state["running"] = False
             self._upload_done_event.set()
@@ -2358,11 +2285,12 @@ class TGBotManager:
                 # Bot is disconnected: allow local DB cleanup of Trash
                 purgeable_items = list(items)
 
-            # Clean local thumbs & video cache ONLY for purgeable_items
+            # Clean local thumbs & video cache ONLY for purgeable_items whose thumb isn't shared with an active item
+            found_ids = [int(it["id"]) for it in purgeable_items]
             for item in purgeable_items:
                 if item.get("thumb_path"):
                     safe_tp = Path(str(item["thumb_path"])).name
-                    if safe_tp == str(item["thumb_path"]):
+                    if safe_tp == str(item["thumb_path"]) and not db.has_other_item_with_thumb(safe_tp, found_ids):
                         p = THUMBS_DIR / safe_tp
                         try:
                             p.unlink(missing_ok=True)
@@ -2375,7 +2303,6 @@ class TGBotManager:
                         except OSError:
                             pass
 
-            found_ids = [int(it["id"]) for it in purgeable_items]
             if found_ids:
                 db.delete_items_by_ids(found_ids)
                 await self.cleanup_empty_month_topics()
@@ -2538,7 +2465,11 @@ class TGBotManager:
                         _log_event(f"Backup rotation: deleted old backup msg_id={old_mid}")
                     except Exception as e:
                         low = str(e).lower()
-                        if "message to delete not found" not in low and "message not found" not in low:
+                        if (
+                            "message to delete not found" not in low
+                            and "message not found" not in low
+                            and "message can't be deleted" not in low
+                        ):
                             retry_later.append(old_mid)
                         _log_event(f"Backup rotation: could not delete msg_id={old_mid}: {e}")
                 backup_ids = (retry_later[-7:] + kept)
@@ -2713,6 +2644,30 @@ class TGBotManager:
                 await old_task
             except asyncio.CancelledError:
                 pass
+
+        # Always probe getWebhookInfo (safe, non-destructive) so an active Cloudflare webhook is caught even if last_update_id is set
+        try:
+            wh_info = await self._call(token, "getWebhookInfo", {}, timeout=10.0)
+            if isinstance(wh_info, dict) and str(wh_info.get("url") or "").strip():
+                _log_event(f"Heavy prepare blocked: webhook active ({wh_info.get('url')})")
+                self.heavy_state["status_text"] = bt("heavy_webhook_conflict")
+                return {
+                    "ok": False,
+                    "prepared": prepared,
+                    "topic_id": heavy_topic_id,
+                    "topic_title": active_heavy_title,
+                    "detail": bt("heavy_webhook_conflict"),
+                }
+        except Exception as e:
+            if _is_webhook_conflict_error(e):
+                self.heavy_state["status_text"] = bt("heavy_webhook_conflict")
+                return {
+                    "ok": False,
+                    "prepared": prepared,
+                    "topic_id": heavy_topic_id,
+                    "topic_title": active_heavy_title,
+                    "detail": bt("heavy_webhook_conflict"),
+                }
 
         # Advance update_id past old updates before listening
         if not cfg.get("last_update_id"):

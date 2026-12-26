@@ -20,7 +20,7 @@ except Exception:
 from PIL import Image, ImageOps
 
 from . import db
-from .config import THUMBS_DIR, load_config, update_config
+from .config import THUMBS_DIR, load_config
 from .i18n import bt
 
 MAX_BLOB_BYTES = 42_000  # Keep D1 SQL statements safely under 100 KB limit
@@ -46,7 +46,7 @@ def validate_cloud_url(raw: str) -> str:
     if not parsed.netloc or parsed.username or parsed.password:
         raise ValueError(bt("cloud_err_url"))
     host = (parsed.hostname or "").lower()
-    if parsed.scheme == "http" and host not in ("localhost", "127.0.0.1"):
+    if parsed.scheme == "http" and host not in ("localhost", "127.0.0.1", "::1"):
         raise ValueError(bt("cloud_err_https"))
     clean_path = parsed.path.rstrip("/")
     if clean_path and clean_path != "":
@@ -117,27 +117,44 @@ def _http_json(
 
     req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method)
     ssl_ctx = _build_ssl_context() if url.lower().startswith("https://") else None
-    try:
-        with urllib.request.urlopen(req, timeout=timeout, context=ssl_ctx) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            return json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as e:
-        raw = e.read().decode("utf-8", errors="replace")
+    last_err: Optional[Exception] = None
+    for attempt in range(3):
         try:
-            body = json.loads(raw) if raw else {}
-        except Exception:
-            body = {}
-        detail = str(body.get("detail") or f"HTTP {e.code}")
-        raise CloudSyncError(
-            detail,
-            status=int(e.code),
-            quota_exceeded=bool(body.get("quota_exceeded") or e.code == 429),
-            storage_full=bool(body.get("storage_full") or e.code == 507),
-        ) from e
-    except urllib.error.URLError as e:
-        raise CloudSyncError(bt("cloud_err_network", err=str(e.reason))) from e
-    except TimeoutError as e:
-        raise CloudSyncError(bt("cloud_err_network", err="timeout")) from e
+            with urllib.request.urlopen(req, timeout=timeout, context=ssl_ctx) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", errors="replace")
+            try:
+                body = json.loads(raw) if raw else {}
+            except Exception:
+                body = {}
+            code = int(e.code)
+            detail = str(body.get("detail") or f"HTTP {code}")
+            if code in (500, 502, 503, 504) and attempt < 2 and not body.get("storage_full") and not body.get("quota_exceeded"):
+                last_err = CloudSyncError(detail, status=code)
+                time.sleep(0.8 * (attempt + 1))
+                continue
+            raise CloudSyncError(
+                detail,
+                status=code,
+                quota_exceeded=bool(body.get("quota_exceeded") or code == 429),
+                storage_full=bool(body.get("storage_full") or code == 507),
+            ) from e
+        except urllib.error.URLError as e:
+            last_err = CloudSyncError(bt("cloud_err_network", err=str(e.reason)))
+            if attempt < 2:
+                time.sleep(0.8 * (attempt + 1))
+                continue
+            raise last_err from e
+        except TimeoutError as e:
+            last_err = CloudSyncError(bt("cloud_err_network", err="timeout"))
+            if attempt < 2:
+                time.sleep(0.8 * (attempt + 1))
+                continue
+            raise last_err from e
+    assert last_err is not None
+    raise last_err
 
 
 def _get_meta_int(key: str) -> int:
@@ -164,11 +181,7 @@ def _get_meta_msg_id_list(key: str) -> List[int]:
 
 
 def _remove_meta_msg_ids(key: str, handled: List[int]) -> None:
-    if not handled:
-        return
-    handled_set = {int(x) for x in handled}
-    remaining = [x for x in _get_meta_msg_id_list(key) if x not in handled_set]
-    db.set_db_meta(key, ",".join(str(x) for x in remaining))
+    db.remove_meta_msg_ids(key, handled)
 
 
 class CloudSyncManager:
@@ -300,21 +313,26 @@ class CloudSyncManager:
             cloud_max_item = int(cloud_state.get("max_item_id") or 0)
             cloud_max_thumb = int(cloud_state.get("max_thumb_id") or 0)
             cloud_item_count = int(cloud_state.get("item_count") or 0)
+            has_thumb_count = "thumb_count" in cloud_state
+            cloud_thumb_count = int(cloud_state.get("thumb_count") or 0)
 
             last_item_id = _get_meta_int(META_LAST_ITEM_ID)
             last_thumb_id = _get_meta_int(META_LAST_THUMB_ID)
 
-            # If cloud DB is empty or behind local cursor (e.g. fresh deployment), reset cursor safely
+            # If cloud DB or THUMBS_DB is empty or behind local cursor, reset cursor safely
             # (server upserts strictly by msg_id, so phone uploads in D1 are never overwritten).
             if cloud_item_count == 0:
                 last_item_id = 0
                 last_thumb_id = 0
                 db.set_db_meta(META_LAST_ITEM_ID, "0")
                 db.set_db_meta(META_LAST_THUMB_ID, "0")
-            elif last_item_id > cloud_max_item:
-                last_item_id = 0
-                db.set_db_meta(META_LAST_ITEM_ID, "0")
-                if last_thumb_id > cloud_max_thumb:
+            else:
+                if last_item_id > cloud_max_item:
+                    last_item_id = 0
+                    db.set_db_meta(META_LAST_ITEM_ID, "0")
+                if (has_thumb_count and cloud_thumb_count == 0 and last_thumb_id > 0) or (
+                    last_item_id == 0 and last_thumb_id > cloud_max_thumb
+                ):
                     last_thumb_id = 0
                     db.set_db_meta(META_LAST_THUMB_ID, "0")
 
@@ -370,7 +388,7 @@ class CloudSyncManager:
                         ).fetchall()
                     )
                 pending_thumbs_rows = conn.execute(
-                    """SELECT id, thumb_path
+                    """SELECT id, msg_id, thumb_path
                        FROM items
                        WHERE id > ? AND thumb_path IS NOT NULL AND thumb_path != ''
                        ORDER BY id ASC""",
@@ -550,8 +568,9 @@ class CloudSyncManager:
                     if self._stop_event.is_set():
                         break
                     iid = int(r[0])
+                    msg_id_val = int(r[1] or 0)
                     cloud_iid = cloud_id_map.get(iid, iid)
-                    t_name = Path(str(r[1])).name
+                    t_name = Path(str(r[2])).name
                     t_path = THUMBS_DIR / t_name
                     if not t_path.is_file():
                         batch_max_id = max(batch_max_id, iid)
@@ -573,10 +592,13 @@ class CloudSyncManager:
                             message=bt("cloud_sync_thumbs", done=thumbs_done, total=thumbs_total),
                         )
                         continue
-                    batch.append({
+                    entry: Dict[str, Any] = {
                         "id": cloud_iid,
                         "data_b64": base64.b64encode(raw_jpg).decode("ascii"),
-                    })
+                    }
+                    if msg_id_val > 0:
+                        entry["msg_id"] = msg_id_val
+                    batch.append(entry)
                     batch_max_id = max(batch_max_id, iid)
                     if len(batch) >= THUMBS_BATCH_SIZE:
                         try:
@@ -599,6 +621,10 @@ class CloudSyncManager:
                             self._update(storage_full=True)
                         else:
                             raise
+                elif not self._stop_event.is_set() and not storage_full and batch_max_id > last_thumb_id:
+                    # Advance cursor past missing/corrupt local thumbs so we don't re-scan them forever
+                    last_thumb_id = batch_max_id
+                    db.set_db_meta(META_LAST_THUMB_ID, str(last_thumb_id))
 
             # 5) Finalize on cloud (live video flags + cache clear)
             if not self._stop_event.is_set():

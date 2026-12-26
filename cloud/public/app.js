@@ -52,7 +52,6 @@ const state = {
   forumId: null,
   cloudMode: false,
   isLocalClient: false,
-  ocrAvailable: false,
   galleryMode: safeLocalGet("tg_gallery_mode") === "grid" ? "grid" : "days",
   pickedFolder: null,
   lanUrl: "",
@@ -60,6 +59,12 @@ const state = {
   mdnsUrl: "",
   qrMode: "ip",
   qrSelectedIp: "",
+  activeZipJobId: null,
+  zipCancelledByUser: false,
+  lbLoadToken: 0,
+  lbCloseTimer: null,
+  storyCloseTimer: null,
+  stopRequestedUI: false,
   pendingConnect: null,
   view: "all", // all | favorites | photos | videos | screenshots | places | similar | trash
   topicId: null,
@@ -102,8 +107,6 @@ const state = {
   deleting: false,
   deleteText: "",
   deletePct: 0,
-  activeZipJobId: null,
-  zipCancelledByUser: false,
   lastSelectedIndex: -1,
   justMarqueeDragged: false,
   mobileCols: Number(safeLocalGet("tg_mobile_cols", "3") || 3),
@@ -323,14 +326,31 @@ async function refreshStatsOnly() {
   } catch (_) {}
 }
 
+function formatApiErrorDetail(detail, fallback) {
+  if (!detail) return fallback;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail.map((d) => (d && typeof d === "object" ? (d.msg || JSON.stringify(d)) : String(d))).filter(Boolean);
+    return parts.join("; ") || fallback;
+  }
+  if (typeof detail === "object") return detail.message || detail.msg || JSON.stringify(detail);
+  return String(detail);
+}
+
 async function api(url, options = {}) {
   const headers = new Headers(options.headers || {});
   if (!headers.has("X-Lang")) headers.set("X-Lang", getUiLang());
   if (!headers.has("X-Requested-With")) headers.set("X-Requested-With", "TGSmartCloud");
+  if (typeof options.body === "string" && !headers.has("Content-Type") && /^\s*[\{\[]/.test(options.body)) {
+    headers.set("Content-Type", "application/json");
+  }
   const res = await fetch(url, { ...options, headers });
   if (!res.ok) {
     let msg = t("err.http", { status: res.status });
-    try { const data = await res.json(); msg = data.detail || msg; } catch (_) {}
+    try {
+      const data = await res.json();
+      msg = formatApiErrorDetail(data.detail || data.error, msg);
+    } catch (_) {}
     throw new Error(msg);
   }
   return res.json();
@@ -378,6 +398,13 @@ async function switchLanguage(nextLang) {
   renderPickedFolderUI();
   updateStatsUI(state.stats || {});
   updateBackupStatusUI(state.lastBackupTs);
+  if (typeof populateCloudCountrySelect === "function") populateCloudCountrySelect();
+  if ($("cfSyncTokenInput") && _cfHasSavedToken && !$("cfSyncTokenInput").value) {
+    $("cfSyncTokenInput").placeholder = t("cf.tokenSavedPlaceholder");
+  }
+  if ($("mobileSelectBtn") && state.selectMode) {
+    $("mobileSelectBtn").textContent = t("topbar.done");
+  }
   try {
     const freshStatus = await api("/api/status");
     updateToolsAndLocalUI(freshStatus);
@@ -533,29 +560,26 @@ function updateToolsAndLocalUI(data) {
   }
   state.cloudMode = Boolean(data.cloud_mode);
   state.isLocalClient = !state.cloudMode && Boolean(data.is_local_client);
-  state.ocrAvailable = !state.cloudMode && Boolean(data.ocr_available);
-  if ($("authCloudPane")) $("authCloudPane").classList.toggle("hidden", !state.cloudMode);
-  if ($("authBotPane")) $("authBotPane").classList.toggle("hidden", state.cloudMode);
   state.hostPlatform = String(data.platform || state.hostPlatform || "");
   state.lanUrl = data.lan_url || "";
   state.lanIps = Array.isArray(data.lan_ips) ? data.lan_ips : (state.lanUrl ? [state.lanUrl] : []);
   state.mdnsUrl = data.mdns_url || "";
 
-  if ($("macOcrBox")) $("macOcrBox").classList.toggle("hidden", !(state.ocrAvailable && state.isLocalClient));
-  const ocrObj = data.ocr || {};
-  if ($("startOcrBtn")) {
-    $("startOcrBtn").disabled = Boolean(ocrObj.running);
-    $("startOcrBtn").textContent = ocrObj.running ? t("ocr.runningBtn") : t("ocr.startBtn");
-  }
-  if ($("stopOcrBtn")) {
-    $("stopOcrBtn").classList.toggle("hidden", !ocrObj.running);
-  }
-  if (ocrObj.status_text && $("ocrStatusText")) {
-    $("ocrStatusText").textContent = ocrObj.status_text;
-  }
+  if ($("authCloudPane")) $("authCloudPane").classList.toggle("hidden", !state.cloudMode);
+  if ($("authBotPane")) $("authBotPane").classList.toggle("hidden", state.cloudMode);
+  if ($("logoutBtn")) $("logoutBtn").textContent = state.cloudMode ? t("nav.signOut") : t("nav.switchBot");
+  if ($("menuLogoutBtn")) $("menuLogoutBtn").classList.toggle("hidden", !state.cloudMode);
+  if ($("openQrBtn")) $("openQrBtn").title = state.cloudMode ? t("topbar.phoneTitleCloud") : t("topbar.phoneTitle");
+  if ($("backupFooterStatus")) $("backupFooterStatus").classList.toggle("hidden", state.cloudMode);
+  if ($("mobileBackupStatus")) $("mobileBackupStatus").classList.toggle("hidden", state.cloudMode);
+  if ($("menuBackupCacheBtn")) $("menuBackupCacheBtn").classList.toggle("hidden", state.cloudMode);
+  if ($("emptyMainDesc")) $("emptyMainDesc").textContent = state.cloudMode ? t("empty.mainDescCloud") : t("empty.mainDesc");
+  if ($("trashInfoText")) $("trashInfoText").innerHTML = state.cloudMode ? t("trash.infoCloud") : t("trash.info");
+  if ($("similarSearchDesc")) $("similarSearchDesc").textContent = state.cloudMode ? t("sim.searchingDescCloud") : t("sim.searchingDesc");
 
   if ($("openInboxFolderBtn")) $("openInboxFolderBtn").classList.toggle("hidden", !state.isLocalClient);
-  if ($("qrTabMdnsBtn")) $("qrTabMdnsBtn").classList.toggle("hidden", !state.mdnsUrl);
+  if ($("qrTabMdnsBtn")) $("qrTabMdnsBtn").classList.toggle("hidden", state.cloudMode || !state.mdnsUrl);
+  if ($("qrTabCloudBtn")) $("qrTabCloudBtn").classList.toggle("hidden", !state.isLocalClient);
 
   if ($("installWarningBanner") && $("installWarningText")) {
     const warn = (state.isLocalClient && !safeSessionGet("tg_install_warn_dismissed")) ? (data.install_warning || "") : "";
@@ -597,9 +621,6 @@ function updateToolsAndLocalUI(data) {
   }
 
   updateBackupStatusUI(data.last_backup_ts, data.backup_telegram_url);
-  if ($("backupFooterStatus")) $("backupFooterStatus").classList.toggle("hidden", state.cloudMode);
-  if ($("mobileBackupStatus")) $("mobileBackupStatus").classList.toggle("hidden", state.cloudMode);
-  if ($("menuBackupCacheBtn")) $("menuBackupCacheBtn").classList.toggle("hidden", state.cloudMode);
   if ($("restoreDbBtn")) {
     $("restoreDbBtn").classList.toggle("hidden", !state.isLocalClient);
   }
@@ -725,14 +746,14 @@ async function refreshStatus() {
 
   state.stats = data.stats || {};
   updateStatsUI(state.stats);
-  updateBannerUI(data.upload, data.heavy, data.ocr);
+  updateBannerUI(data.upload, data.heavy);
 
   await Promise.all([loadTopics(), loadAlbums(), loadYears(), loadMemories()]);
   await loadCurrentScreen();
 }
 
 async function pollBackgroundStatus() {
-  if (state.cloudMode || $("appShell").classList.contains("hidden")) return;
+  if (state.cloudMode || document.hidden || $("appShell").classList.contains("hidden")) return;
   try {
     const prevTotal = Number(state.stats && state.stats.total_items !== undefined ? state.stats.total_items : -1);
     const prevTrash = Number(state.stats && state.stats.total_trash !== undefined ? state.stats.total_trash : -1);
@@ -750,8 +771,7 @@ async function pollBackgroundStatus() {
     );
     const mediaJobJustFinished = state.wasUploadBusy && !isMediaJobRunning;
     state.wasUploadBusy = isMediaJobRunning;
-    const isAnyRunning = Boolean(isMediaJobRunning || (data.ocr && data.ocr.running));
-    updateBannerUI(data.upload, data.heavy, data.ocr);
+    updateBannerUI(data.upload, data.heavy);
 
     // Only refresh topics/albums/years/gallery when items actually changed or a media upload job ran/finished.
     // Never rebuild gallery DOM while Lightbox is open or while selecting items!
@@ -832,7 +852,7 @@ function updateStatsUI(stats) {
   });
 }
 
-function updateBannerUI(upload, heavyState = null, ocrState = null) {
+function updateBannerUI(upload, heavyState = null) {
   const banner = $("statusBanner");
   const pauseBtn = $("pauseUploadBtn");
   const stopBtn = $("stopUploadBtn");
@@ -851,28 +871,23 @@ function updateBannerUI(upload, heavyState = null, ocrState = null) {
     pauseBtn.classList.toggle("btn-primary", Boolean(upload.paused));
     if (stopBtn) {
       stopBtn.classList.remove("hidden");
-      stopBtn.disabled = false;
-      stopBtn.textContent = t("banner.stop");
+      stopBtn.disabled = Boolean(state.stopRequestedUI);
+      stopBtn.textContent = state.stopRequestedUI ? t("banner.stopping") : t("banner.stop");
     }
     $("statusBannerText").textContent = upload.status_text || t("banner.uploading");
     const processed = (upload.done || 0) + (upload.skipped || 0) + (upload.failed || 0) + (upload.heavy || 0);
     const pct = upload.total > 0 ? Math.round((processed / upload.total) * 100) : 10;
     $("statusProgressFill").style.width = `${pct}%`;
   } else if (heavyState && heavyState.running) {
+    state.stopRequestedUI = false;
     banner.classList.remove("hidden");
     pauseBtn.classList.add("hidden");
     if (stopBtn) stopBtn.classList.add("hidden");
     $("statusBannerText").textContent = heavyState.status_text || t("banner.heavyWaiting");
     const pct = heavyState.total > 0 ? Math.max(8, Math.round((heavyState.done / heavyState.total) * 100)) : 12;
     $("statusProgressFill").style.width = `${pct}%`;
-  } else if (ocrState && ocrState.running) {
-    banner.classList.remove("hidden");
-    pauseBtn.classList.add("hidden");
-    if (stopBtn) stopBtn.classList.add("hidden");
-    $("statusBannerText").textContent = ocrState.status_text || "OCR...";
-    const pct = ocrState.total > 0 ? Math.round((ocrState.done / ocrState.total) * 100) : 20;
-    $("statusProgressFill").style.width = `${pct}%`;
   } else {
+    state.stopRequestedUI = false;
     banner.classList.add("hidden");
     if (stopBtn) stopBtn.classList.add("hidden");
   }
@@ -897,14 +912,14 @@ function renderYearsBar() {
   const allBtn = document.createElement("button");
   allBtn.className = "year-pill" + (state.year === null ? " active" : "");
   allBtn.textContent = t("nav.allYears");
-  allBtn.onclick = () => { state.year = null; renderYearsBar(); loadItems(true); };
+  allBtn.onclick = () => { if (state.selectMode) setSelectMode(false); state.year = null; renderYearsBar(); loadItems(true); };
   bar.appendChild(allBtn);
 
   for (const y of state.years) {
     const btn = document.createElement("button");
     btn.className = "year-pill" + (state.year === y.year ? " active" : "");
     btn.textContent = `${y.year} (${y.count})`;
-    btn.onclick = () => { state.year = y.year; renderYearsBar(); loadItems(true); };
+    btn.onclick = () => { if (state.selectMode) setSelectMode(false); state.year = y.year; renderYearsBar(); loadItems(true); };
     bar.appendChild(btn);
   }
 }
@@ -1338,7 +1353,11 @@ function bindStoryGestures() {
       if (dy > 95) {
         card.style.transition = "transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease";
         card.style.transform = "translate3d(0, 100%, 0) scale(0.85)";
-        setTimeout(closeStoryViewer, 180);
+        state.storyCloseTimer = setTimeout(() => {
+          state.storyCloseTimer = null;
+          if (viewer.classList.contains("hidden")) return;
+          closeStoryViewer();
+        }, 180);
       } else {
         card.style.transition = "transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), border-radius 0.24s ease";
         card.style.transform = "";
@@ -1457,6 +1476,7 @@ async function loadAlbums() {
     btn.className = "nav-item" + (state.albumId === a.id ? " active" : "");
     btn.innerHTML = `<span class="nav-item-left">${iconAlb}<span>${escapeHtml(a.name)}</span></span><span class="nav-badge">${Number(a.item_count || 0)}</span>`;
     btn.onclick = () => {
+      if (state.selectMode) setSelectMode(false);
       state.albumId = a.id;
       state.topicId = null;
       state.year = null;
@@ -1555,6 +1575,7 @@ async function loadTopics() {
     btn.className = "nav-item" + (state.topicId === tp.topic_id ? " active" : "");
     btn.innerHTML = `<span class="nav-item-left">${icon}<span>${escapeHtml(displayTitle)}</span></span><span class="nav-badge">${Number(tp.item_count || 0)}</span>`;
     btn.onclick = () => {
+      if (state.selectMode) setSelectMode(false);
       state.topicId = tp.topic_id;
       state.albumId = null;
       state.year = null;
@@ -1655,11 +1676,16 @@ function goBack() {
   if ($("infoSheet") && !$("infoSheet").classList.contains("hidden")) { closeInfoSheet(); return true; }
   if ($("lightbox") && !$("lightbox").classList.contains("hidden")) { closeLightbox(); return true; }
   const openModal = getOpenModalId();
-  if (openModal) { $(openModal).classList.add("hidden"); return true; }
+  if (openModal) {
+    if (openModal === "qrModal") stopCloudSyncPolling();
+    $(openModal).classList.add("hidden");
+    return true;
+  }
   if ($("mobileSearchBar") && !$("mobileSearchBar").classList.contains("hidden")) {
     $("mobileSearchBar").classList.add("hidden");
     $("mobileSearchInput").value = "";
-    if (state.search) { state.search = ""; loadItems(true); }
+    if ($("searchInput")) $("searchInput").value = "";
+    if (state.search) { state.search = ""; loadCurrentScreen(); }
     return true;
   }
   if (state.navBack.length > 0) {
@@ -1985,7 +2011,7 @@ async function renderTrashScreen(expectedToken = null) {
       state.deleting = true;
       state.deleteText = t("banner.purgingTrash");
       state.deletePct = 35;
-      updateBannerUI(null, null, null);
+      updateBannerUI(state.lastStatusData?.upload, state.lastStatusData?.heavy);
       try {
         const res = await api("/api/trash/purge", {
           method: "POST",
@@ -2006,7 +2032,7 @@ async function renderTrashScreen(expectedToken = null) {
         showToast(t("trash.purgeErr", { err: e.message }), 5000);
       } finally {
         state.deleting = false;
-        updateBannerUI(null, null, null);
+        updateBannerUI(state.lastStatusData?.upload, state.lastStatusData?.heavy);
       }
     };
 
@@ -2611,6 +2637,7 @@ async function loadItems(reset = true) {
   state.loadingMore = true;
   state.loadingStartedAt = Date.now();
   try {
+    const offset = reset ? 0 : state.items.length;
     const params = new URLSearchParams();
     params.set("view", state.view);
     if (state.topicId !== null) params.set("topic_id", String(state.topicId));
@@ -2620,14 +2647,16 @@ async function loadItems(reset = true) {
     params.set("limit", "240");
     if (reset) {
       params.set("offset", "0");
-    } else {
+    } else if (state.cloudMode) {
       const last = state.items.length ? state.items[state.items.length - 1] : null;
       if (last && last.taken_at && last.msg_id != null) {
         params.set("before_taken_at", String(last.taken_at));
         params.set("before_msg_id", String(last.msg_id));
       } else {
-        params.set("offset", String(state.items.length));
+        params.set("offset", String(offset));
       }
+    } else {
+      params.set("offset", String(offset));
     }
 
     const data = await api(`/api/items?${params.toString()}`);
@@ -2782,8 +2811,8 @@ function patchItemFavoriteInDOM(itemId, isFav, prevFavOverride = undefined) {
   if (prevFav !== Boolean(isFav) && state.stats) {
     state.stats.total_favorites = Math.max(0, Number(state.stats.total_favorites || 0) + (isFav ? 1 : -1));
     updateStatsUI(state.stats);
-    if (state.mobileTab === "collections" && !state.inCollectionDetail && typeof renderCollectionsMobile === "function") {
-      renderCollectionsMobile();
+    if (state.mobileTab === "collections" && !state.inCollectionDetail) {
+      renderCollections();
     }
   }
 
@@ -3003,7 +3032,7 @@ function findFirstVisibleCardInGrid(grid, thresholdY) {
 function updateFloatingScrollDate() {
   const deskEl = $("floatingScrollDate");
   const mobEl = $("mobileScrollDate");
-  const isMobile = window.innerWidth <= 860;
+  const isMobile = window.innerWidth <= 820;
   const isGalleryView = !["places", "similar", "trash"].includes(state.view)
     && !(state.mobileTab === "collections" && !state.inCollectionDetail)
     && state.galleryMode === "grid"
@@ -3362,6 +3391,8 @@ function openLightbox(index, navHint = "") {
 
   state.lbLoadToken = (state.lbLoadToken || 0) + 1;
   const myLoadToken = state.lbLoadToken;
+  if (state.lbCloseTimer) { clearTimeout(state.lbCloseTimer); state.lbCloseTimer = null; }
+  lb.classList.remove("lb-closing");
   const baseMeta = `${formatDayHeader(item.taken_at)} • ${formatBytes(item.file_size)}${item.width && item.height ? ` • ${item.width}×${item.height}` : ""}`;
   let initialMetaHint = "";
 
@@ -3449,13 +3480,15 @@ function playLiveCompanion() {
 function closeLightbox() {
   const lb = $("lightbox");
   if (lb.classList.contains("hidden")) return;
-  state.lbLoadToken = (state.lbLoadToken || 0) + 1;
   const vidEl = $("lbVideo");
   stopVideoElement(vidEl);
   if ($("lbTgOverlay")) $("lbTgOverlay").classList.add("hidden");
   closeInfoSheet();
   lb.classList.add("lb-closing");
-  setTimeout(() => {
+  if (state.lbCloseTimer) clearTimeout(state.lbCloseTimer);
+  state.lbCloseTimer = setTimeout(() => {
+    state.lbCloseTimer = null;
+    if (!lb.classList.contains("lb-closing")) return;
     lb.classList.add("hidden");
     lb.classList.remove("lb-closing", "lb-anim-open", "lb-immersive");
     lb.style.background = "";
@@ -3873,11 +3906,13 @@ function bindDesktopMarqueeSelect() {
     const docTop = Math.min(startPageY, curPageY);
     const docBottom = Math.max(startPageY, curPageY);
 
+    // Viewport-space selection rect (can extend negative/past viewport so scrolled-off top cards stay selected!)
     const vpLeft = docLeft - scrollX;
     const vpRight = docRight - scrollX;
     const vpTop = docTop - scrollY;
     const vpBottom = docBottom - scrollY;
 
+    // Clamp visual fixed overlay to viewport bounds to keep GPU backdrop-filter lightweight
     const visLeft = Math.max(-2, vpLeft);
     const visRight = Math.min(window.innerWidth + 2, vpRight);
     const visTop = Math.max(-2, vpTop);
@@ -4178,7 +4213,7 @@ async function deleteItemsByIds(ids) {
   state.deleting = true;
   state.deleteText = t("banner.movingTrash");
   state.deletePct = 40;
-  updateBannerUI(null, null, null);
+  updateBannerUI(state.lastStatusData?.upload, state.lastStatusData?.heavy);
 
   try {
     if (ids.length === 1) {
@@ -4201,7 +4236,7 @@ async function deleteItemsByIds(ids) {
     showToast(t("trash.deleteErr", { err: e.message }), 5000);
   } finally {
     state.deleting = false;
-    updateBannerUI(null, null, null);
+    updateBannerUI(state.lastStatusData?.upload, state.lastStatusData?.heavy);
   }
 }
 
@@ -4231,127 +4266,6 @@ function maybeShowIOSHttpDownloadHint() {
   if (isIOSDevice() && !window.isSecureContext) {
     showToast(t("dl.iphoneToast"), 5500);
   }
-}
-
-const _ZIP_CRC32_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-    t[i] = c >>> 0;
-  }
-  return t;
-})();
-
-function _zipCrc32Chunks(chunks) {
-  let c = 0xffffffff;
-  for (const ch of chunks) {
-    for (let i = 0; i < ch.length; i++) c = _ZIP_CRC32_TABLE[(c ^ ch[i]) & 0xff] ^ (c >>> 8);
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-function _zipParseLocalTakenAt(takenAt) {
-  const m = String(takenAt || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})/);
-  let year, month, day, hour, minute, second, matched = false;
-  if (m) {
-    year = Number(m[1]);
-    month = Math.min(12, Math.max(1, Number(m[2])));
-    day = Math.min(31, Math.max(1, Number(m[3])));
-    hour = Math.min(23, Math.max(0, Number(m[4])));
-    minute = Math.min(59, Math.max(0, Number(m[5])));
-    second = Math.min(59, Math.max(0, Number(m[6])));
-    matched = year >= 1900 && year <= 2199;
-  }
-  if (!matched) {
-    const now = new Date();
-    year = now.getFullYear();
-    month = now.getMonth() + 1;
-    day = now.getDate();
-    hour = now.getHours();
-    minute = now.getMinutes();
-    second = now.getSeconds();
-  }
-  const dosYear = Math.min(2107, Math.max(1980, year)) - 1980;
-  const dosDate = (dosYear << 9) | (month << 5) | day;
-  const dosTime = (hour << 11) | (minute << 5) | (second >> 1);
-  const unixSec = Math.floor(new Date(year, month - 1, day, hour, minute, second).getTime() / 1000);
-  let extra = new Uint8Array(0);
-  if (matched && Number.isFinite(unixSec) && unixSec >= 0 && unixSec <= 0x7fffffff) {
-    extra = new Uint8Array(9);
-    const ev = new DataView(extra.buffer);
-    ev.setUint16(0, 0x5455, true); // 'UT' Extended Timestamp
-    ev.setUint16(2, 5, true);
-    ev.setUint8(4, 1);
-    ev.setUint32(5, unixSec >>> 0, true);
-  }
-  return { dosDate, dosTime, extra };
-}
-
-function _buildClientZipStoreBlob(entries) {
-  const enc = new TextEncoder();
-  const localParts = [];
-  const centralParts = [];
-  let offset = 0;
-
-  for (const { name, chunks, size, taken_at } of entries) {
-    const nameBytes = enc.encode(name);
-    const crc = _zipCrc32Chunks(chunks);
-    const { dosDate, dosTime, extra } = _zipParseLocalTakenAt(taken_at);
-
-    const lfh = new Uint8Array(30 + nameBytes.length + extra.length);
-    const lv = new DataView(lfh.buffer);
-    lv.setUint32(0, 0x04034b50, true);
-    lv.setUint16(4, 20, true);
-    lv.setUint16(6, 0x0800, true);
-    lv.setUint16(8, 0, true);
-    lv.setUint16(10, dosTime, true);
-    lv.setUint16(12, dosDate, true);
-    lv.setUint32(14, crc, true);
-    lv.setUint32(18, size >>> 0, true);
-    lv.setUint32(22, size >>> 0, true);
-    lv.setUint16(26, nameBytes.length, true);
-    lv.setUint16(28, extra.length, true);
-    lfh.set(nameBytes, 30);
-    if (extra.length) lfh.set(extra, 30 + nameBytes.length);
-
-    localParts.push(lfh);
-    for (const ch of chunks) localParts.push(ch);
-
-    const cdh = new Uint8Array(46 + nameBytes.length + extra.length);
-    const cv = new DataView(cdh.buffer);
-    cv.setUint32(0, 0x02014b50, true);
-    cv.setUint16(4, 0x0314, true); // Unix + PKZIP 2.0
-    cv.setUint16(6, 20, true);
-    cv.setUint16(8, 0x0800, true);
-    cv.setUint16(10, 0, true);
-    cv.setUint16(12, dosTime, true);
-    cv.setUint16(14, dosDate, true);
-    cv.setUint32(16, crc, true);
-    cv.setUint32(20, size >>> 0, true);
-    cv.setUint32(24, size >>> 0, true);
-    cv.setUint16(28, nameBytes.length, true);
-    cv.setUint16(30, extra.length, true);
-    cv.setUint32(38, (0o100644 << 16) >>> 0, true);
-    cv.setUint32(42, offset >>> 0, true);
-    cdh.set(nameBytes, 46);
-    if (extra.length) cdh.set(extra, 46 + nameBytes.length);
-
-    centralParts.push(cdh);
-    offset += lfh.length + size;
-  }
-
-  let centralSize = 0;
-  for (const c of centralParts) centralSize += c.length;
-  const eocd = new Uint8Array(22);
-  const ev = new DataView(eocd.buffer);
-  ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, entries.length, true);
-  ev.setUint16(10, entries.length, true);
-  ev.setUint32(12, centralSize >>> 0, true);
-  ev.setUint32(16, offset >>> 0, true);
-
-  return new Blob([...localParts, ...centralParts, eocd], { type: "application/zip" });
 }
 
 async function zipItemsByIds(ids, overrideItems = null) {
@@ -4402,205 +4316,8 @@ async function zipItemsByIds(ids, overrideItems = null) {
   if (card) card.classList.remove("hidden");
   renderZipProgress(0, targetIds.length, 0, largeItems.length);
 
-  if (state.cloudMode) {
-    // Cloudflare Pages mode: 5x parallel streaming downloads + client-side Store ZIP Blob (no 25 MB Worker cap!)
-    const abortCtrl = new AbortController();
-    state.activeZipJobId = "cloud";
-    if (cancelBtn) {
-      cancelBtn.disabled = false;
-      cancelBtn.onclick = () => {
-        state.zipCancelledByUser = true;
-        cancelBtn.disabled = true;
-        abortCtrl.abort();
-      };
-    }
-    try {
-      let metaItems = selectedItems;
-      try {
-        const metaRes = await api("/api/items/batch-meta", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ids }),
-          signal: abortCtrl.signal,
-        });
-        if (metaRes && Array.isArray(metaRes.items) && metaRes.items.length) {
-          metaItems = metaRes.items;
-        }
-      } catch (metaErr) {
-        if (state.zipCancelledByUser || abortCtrl.signal.aborted) {
-          showToast(t("dl.zipCancelled"), 3000);
-          return;
-        }
-        if (!metaItems.length) throw metaErr;
-      }
-
-      const cloudLarge = metaItems.filter((it) => isTelegramOnly(it));
-      const cloudSmall = metaItems.filter((it) => !isTelegramOnly(it));
-      if (!cloudSmall.length) {
-        if (cloudLarge.length) {
-          openTelegramFallbackModal(cloudLarge, t("dl.allOver20", { count: cloudLarge.length }));
-          return;
-        }
-        throw new Error(t("dl.zipFailed"));
-      }
-
-      const estTotalBytes = cloudSmall.reduce((s, it) => s + Math.max(0, Number(it.file_size || 0)), 0);
-      const maxBrowserZipBytes = isIOSDevice() ? 600 * 1024 * 1024 : 1200 * 1024 * 1024;
-      if (estTotalBytes > maxBrowserZipBytes) {
-        throw new Error(t("dl.zipCloudLimit", { size: formatBytes(estTotalBytes) }));
-      }
-
-      const usedNames = new Set();
-      const plan = cloudSmall.map((it) => {
-        let name = String(it.filename || `file_${it.id}`);
-        if (usedNames.has(name)) {
-          const dot = name.lastIndexOf(".");
-          name = dot > 0 ? `${name.slice(0, dot)}_${it.id}${name.slice(dot)}` : `${name}_${it.id}`;
-        }
-        usedNames.add(name);
-        return { it, name };
-      });
-
-      let doneCount = 0;
-      let bytesDone = 0;
-      const dynamicSkipped = [];
-      let lastPaintAt = 0;
-      const paint = (force = false) => {
-        const now = performance.now();
-        if (!force && now - lastPaintAt < 80) return;
-        lastPaintAt = now;
-        renderZipProgress(doneCount, plan.length, bytesDone, cloudLarge.length + dynamicSkipped.length);
-      };
-      paint(true);
-
-      const packedEntries = new Array(plan.length);
-      let cursor = 0;
-      const workerCount = Math.min(5, plan.length);
-
-      const downloadOne = async (it, name) => {
-        let lastErr = null;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          if (state.zipCancelledByUser || abortCtrl.signal.aborted) return null;
-          let addedBytes = 0;
-          try {
-            const res = await fetch(`/api/items/${it.id}/download`, {
-              headers: { "X-Lang": getUiLang() },
-              signal: abortCtrl.signal,
-            });
-            if (!res.ok) {
-              const errData = await res.json().catch(() => ({}));
-              if (res.status === 413 || (res.status === 400 && (errData.too_big || errData.telegram_url))) {
-                dynamicSkipped.push(it);
-                return null;
-              }
-              if (res.status >= 500 && attempt < 2) {
-                await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
-                continue;
-              }
-              throw new Error(errData.detail || t("err.http", { status: res.status }));
-            }
-            const chunks = [];
-            let size = 0;
-            if (res.body && typeof res.body.getReader === "function") {
-              const reader = res.body.getReader();
-              while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                if (value && value.byteLength) {
-                  chunks.push(value);
-                  size += value.byteLength;
-                  bytesDone += value.byteLength;
-                  addedBytes += value.byteLength;
-                  paint(false);
-                }
-              }
-            } else {
-              const buf = new Uint8Array(await res.arrayBuffer());
-              chunks.push(buf);
-              size = buf.byteLength;
-              bytesDone += size;
-              addedBytes += size;
-              paint(false);
-            }
-            return { name, chunks, size, taken_at: it.taken_at };
-          } catch (err) {
-            bytesDone = Math.max(0, bytesDone - addedBytes);
-            if (state.zipCancelledByUser || abortCtrl.signal.aborted || err.name === "AbortError") {
-              return null;
-            }
-            lastErr = err;
-            if (attempt < 2) {
-              await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
-              continue;
-            }
-            throw lastErr;
-          }
-        }
-        throw lastErr || new Error(t("dl.zipFailed"));
-      };
-
-      const workers = Array.from({ length: workerCount }, async () => {
-        while (true) {
-          if (state.zipCancelledByUser || abortCtrl.signal.aborted) return;
-          const idx = cursor++;
-          if (idx >= plan.length) return;
-          const { it, name } = plan[idx];
-          const entry = await downloadOne(it, name);
-          packedEntries[idx] = entry;
-          doneCount++;
-          paint(true);
-        }
-      });
-
-      await Promise.all(workers);
-
-      if (state.zipCancelledByUser || abortCtrl.signal.aborted) {
-        showToast(t("dl.zipCancelled"), 3000);
-        return;
-      }
-
-      const finalEntries = packedEntries.filter(Boolean);
-      const totalSkipped = cloudLarge.length + dynamicSkipped.length;
-      if (!finalEntries.length) {
-        if (totalSkipped > 0) {
-          openTelegramFallbackModal([...cloudLarge, ...dynamicSkipped], t("dl.allOver20", { count: totalSkipped }));
-          return;
-        }
-        throw new Error(t("dl.zipFailed"));
-      }
-
-      renderZipProgress(plan.length, plan.length, bytesDone, totalSkipped);
-      const zipBlob = _buildClientZipStoreBlob(finalEntries);
-      const blobUrl = URL.createObjectURL(zipBlob);
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      a.download = `tg_smartcloud_${finalEntries.length}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-      showToast(t("dl.zipStarted", { files: pluralFiles(finalEntries.length) }), 3500);
-      maybeShowIOSHttpDownloadHint();
-      if (totalSkipped > 0) {
-        openTelegramFallbackModal(
-          [...cloudLarge, ...dynamicSkipped].length ? [...cloudLarge, ...dynamicSkipped] : selectedItems[0],
-          t("dl.zipSkipped", { count: totalSkipped })
-        );
-      }
-      return;
-    } catch (e) {
-      if (state.zipCancelledByUser || abortCtrl.signal.aborted || e.name === "AbortError") {
-        showToast(t("dl.zipCancelled"), 3000);
-      } else {
-        showToast(t("dl.zipErr", { err: e.message }), 5000);
-      }
-      return;
-    } finally {
-      state.activeZipJobId = null;
-      state.zipCancelledByUser = false;
-      if (card) card.classList.add("hidden");
-      if (btn) { btn.textContent = prev; btn.disabled = false; }
-    }
+  if (state.cloudMode && typeof runCloudClientZip === "function") {
+    return await runCloudClientZip({ selectedItems, targetIds, largeItems, btn, prev, card, cancelBtn });
   }
 
   if (cancelBtn) {
@@ -4664,8 +4381,12 @@ async function zipItemsByIds(ids, overrideItems = null) {
         showToast(t("dl.zipStarted", { files: pluralFiles(addedCount) }), 3500);
         maybeShowIOSHttpDownloadHint();
         if (skippedCount > 0) {
+          const skippedNames = new Set(Array.isArray(st.skipped_large) ? st.skipped_large : []);
+          const matchedLarge = largeItems.length
+            ? largeItems
+            : selectedItems.filter((it) => skippedNames.has(it.filename));
           openTelegramFallbackModal(
-            largeItems.length ? largeItems : selectedItems[0],
+            matchedLarge.length ? matchedLarge : selectedItems[0],
             t("dl.zipSkipped", { count: skippedCount })
           );
         }
@@ -4833,7 +4554,8 @@ function openPhotoContextMenu(e, ids, singleItem, singleIndex, cardEl) {
       label: t("ctx.fav"),
       run: async () => {
         const idSet = new Set(ids);
-        const targets = state.items.filter((it) => idSet.has(it.id) && !it.is_favorite);
+        const favPool = state.view === "similar" ? state.similarItems : state.items;
+        const targets = favPool.filter((it) => idSet.has(it.id) && !it.is_favorite);
         for (const it of targets) {
           try {
             const res = await api(`/api/items/${it.id}/favorite`, { method: "POST" });
@@ -5039,29 +4761,43 @@ async function uploadDirectFiles(fileList) {
   if (!files.length) return;
   const statusEl = $("directUploadStatus");
   let okCount = 0, skipCount = 0, largeCount = 0, errCount = 0;
+  let lastErr = "";
+  const MAX_CLOUD_BYTES = 47 * 1024 * 1024;
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
+    if (state.cloudMode && f.size > MAX_CLOUD_BYTES) {
+      largeCount++;
+      continue;
+    }
     statusEl.textContent = t("upload.directUploading", { idx: i + 1, total: files.length, name: f.name });
     const fd = new FormData();
     fd.append("files", f);
-    if (f.lastModified) fd.append("last_modified", String(f.lastModified));
-    const meta = await generateClientUploadThumb(f);
-    if (meta.thumb) fd.append("thumb", meta.thumb, "thumb.jpg");
-    if (meta.width > 0) fd.append("width", String(meta.width));
-    if (meta.height > 0) fd.append("height", String(meta.height));
+    if (state.cloudMode) {
+      if (f.lastModified) fd.append("last_modified", String(f.lastModified));
+      const meta = await generateClientUploadThumb(f);
+      if (meta.thumb) fd.append("thumb", meta.thumb, "thumb.jpg");
+      if (meta.width > 0) fd.append("width", String(meta.width));
+      if (meta.height > 0) fd.append("height", String(meta.height));
+    }
     try {
       const res = await api("/api/upload/files", { method: "POST", body: fd });
       const r = (res.results || [])[0];
       if (r && r.status === "skipped") skipCount++;
       else if (r && r.status === "heavy_file") largeCount++;
       else if (r && r.status === "uploaded") okCount++;
-      else errCount++;
-    } catch (_) { errCount++; }
+      else {
+        errCount++;
+        if (r && r.error) lastErr = `${f.name}: ${r.error}`;
+      }
+    } catch (e) {
+      errCount++;
+      if (e && e.message) lastErr = `${f.name}: ${e.message}`;
+    }
   }
   const parts = [t("upload.directPartOk", { n: okCount }), t("upload.directPartSkip", { n: skipCount })];
   if (largeCount > 0) parts.push(t("upload.directPartHeavy", { n: largeCount }));
   if (errCount > 0) parts.push(t("upload.directPartErr", { n: errCount }));
-  statusEl.textContent = t("upload.directDone", { parts: parts.join(", ") });
+  statusEl.textContent = t("upload.directDone", { parts: parts.join(", ") }) + (lastErr ? ` (${lastErr})` : "");
   await refreshStatus();
   if (okCount > 0 && !state.cloudMode) {
     setTimeout(() => { pollBackgroundStatus(); }, 16000);
@@ -5110,63 +4846,159 @@ async function restoreBackupFile(file) {
   }
 }
 
-async function loadCloudInfoCard(fallbackUrl) {
-  const card = $("cloudSyncCard");
-  if (!card) return;
-  card.classList.remove("hidden");
-  const urlInput = $("cloudSiteUrlInput");
-  const tokenInput = $("cloudSyncTokenInput");
-  const whEl = $("cloudWebhookStatus");
-  if (urlInput) urlInput.value = fallbackUrl || window.location.origin;
+let _cfPollTimer = null;
+let _cfHasSavedToken = false;
+
+function stopCloudSyncPolling() {
+  if (_cfPollTimer) {
+    clearInterval(_cfPollTimer);
+    _cfPollTimer = null;
+  }
+}
+
+function renderCloudSyncProgress(sync) {
+  if (!sync) return;
+  const wrap = $("cfSyncProgressWrap");
+  const msgEl = $("cfSyncMsg");
+  const pctEl = $("cfSyncPct");
+  const fillEl = $("cfSyncFill");
+  const startBtn = $("cfSyncStartBtn");
+  const stopBtn = $("cfSyncStopBtn");
+  const metaEl = $("cfSyncMeta");
+
+  const running = Boolean(sync.running);
+  if (startBtn) {
+    startBtn.disabled = running;
+    startBtn.textContent = (sync.paused_quota || sync.phase === "stopped")
+      ? t("cf.syncResumeBtn")
+      : t("cf.syncStartBtn");
+  }
+  if (stopBtn) stopBtn.classList.toggle("hidden", !running);
+
+  if (wrap && (running || sync.message || sync.error)) {
+    wrap.classList.remove("hidden");
+  }
+  if (msgEl) msgEl.textContent = sync.message || sync.error || "";
+  const pct = Math.max(0, Math.min(100, Number(sync.percent || 0)));
+  if (pctEl) pctEl.textContent = `${pct}%`;
+  if (fillEl) fillEl.style.width = `${pct}%`;
+
+  if (metaEl) {
+    if ((sync.last_item_id || 0) > 0 || (sync.last_thumb_id || 0) > 0) {
+      metaEl.textContent = t("cf.savedMeta", {
+        itemId: sync.last_item_id || 0,
+        thumbId: sync.last_thumb_id || 0,
+      });
+    } else {
+      metaEl.textContent = "";
+    }
+  }
+}
+
+function startCloudSyncPolling() {
+  stopCloudSyncPolling();
+  _cfPollTimer = setInterval(async () => {
+    try {
+      const modal = $("qrModal");
+      if (!modal || modal.classList.contains("hidden") || state.qrMode !== "cloud") {
+        stopCloudSyncPolling();
+        return;
+      }
+      const res = await api("/api/cloud/sync/status");
+      if (res && res.sync) {
+        renderCloudSyncProgress(res.sync);
+        if (!res.sync.running) stopCloudSyncPolling();
+      }
+    } catch (_) {
+      stopCloudSyncPolling();
+    }
+  }, 850);
+}
+
+async function copyFieldText(value) {
+  const txt = String(value || "").trim();
+  if (!txt) {
+    showToast(t("cf.emptyVal"));
+    return;
+  }
   try {
-    const res = await fetch("/api/cloud/info", { headers: { "X-Lang": getUiLang() } });
-    if (!res.ok) return;
-    const data = await res.json();
-    if (urlInput && data.url) urlInput.value = data.url;
-    if (tokenInput) tokenInput.value = data.sync_token || "";
-    if (whEl) whEl.textContent = data.webhook_ok ? t("cloud.webhookOk") : t("cloud.webhookErr");
-  } catch (_) {}
+    await navigator.clipboard.writeText(txt);
+    showToast(t("cf.copied"));
+  } catch (_) {
+    const tmp = document.createElement("textarea");
+    tmp.value = txt;
+    tmp.style.position = "fixed";
+    tmp.style.opacity = "0";
+    document.body.appendChild(tmp);
+    tmp.select();
+    try { document.execCommand("copy"); } catch (__) {}
+    document.body.removeChild(tmp);
+    showToast(t("cf.copied"));
+  }
+}
 
-  const bindCopy = (btnId, inputEl) => {
-    const btn = $(btnId);
-    if (!btn || !inputEl) return;
-    btn.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(inputEl.value || "");
-        showToast(t("cloud.copied"));
-      } catch (_) {
-        inputEl.select();
-        document.execCommand("copy");
-        showToast(t("cloud.copied"));
-      }
-    };
-  };
-  bindCopy("copyCloudUrlBtn", urlInput);
-  bindCopy("copyCloudTokenBtn", tokenInput);
-
-  const regenBtn = $("regenCloudTokenBtn");
-  if (regenBtn) {
-    regenBtn.onclick = async () => {
-      const ok = await uiConfirm(t("cloud.regenConfirm"));
-      if (!ok) return;
-      const r = await fetch("/api/cloud/regenerate-sync-token", { method: "POST", headers: { "X-Lang": getUiLang() } });
-      if (r.ok) {
-        const d = await r.json();
-        if (tokenInput) tokenInput.value = d.sync_token || "";
-        showToast(t("cloud.copied").replace("!", ""));
+async function loadCloudConfigPane() {
+  try {
+    const data = await api("/api/cloud/config");
+    if (!data || !data.ok) return;
+    const deployBtn = $("cfDeployBtn");
+    const deployMissing = $("cfDeployMissing");
+    if (deployBtn && deployMissing) {
+      if (data.deploy_url) {
+        deployBtn.href = data.deploy_url;
+        deployBtn.classList.remove("hidden");
+        deployMissing.classList.add("hidden");
       } else {
-        const err = await r.json().catch(() => ({}));
-        showToast(err.detail || "Error", 4500);
+        deployBtn.classList.add("hidden");
+        deployMissing.classList.remove("hidden");
       }
-    };
+    }
+    if ($("cfBotTokenVal")) $("cfBotTokenVal").value = data.bot_token || "";
+    if ($("cfChatIdVal")) $("cfChatIdVal").value = data.chat_id || "";
+    if ($("cfOwnerPhoneVal") && document.activeElement !== $("cfOwnerPhoneVal")) {
+      $("cfOwnerPhoneVal").value = data.owner_phone || "";
+    }
+    if ($("cfOwnerTgIdVal") && document.activeElement !== $("cfOwnerTgIdVal")) {
+      $("cfOwnerTgIdVal").value = data.owner_tg_id || "";
+    }
+    if ($("cfSiteUrlInput") && document.activeElement !== $("cfSiteUrlInput")) {
+      $("cfSiteUrlInput").value = data.cloud_url || "";
+    }
+    _cfHasSavedToken = Boolean(data.has_sync_token);
+    if ($("cfSyncTokenInput")) {
+      $("cfSyncTokenInput").placeholder = _cfHasSavedToken
+        ? t("cf.tokenSavedPlaceholder")
+        : t("cf.syncTokenPlaceholder");
+    }
+    if ($("cfAutoSyncCheck")) $("cfAutoSyncCheck").checked = Boolean(data.cloud_auto_sync);
+    renderCloudSyncProgress(data.sync);
+    if (data.sync && data.sync.running) startCloudSyncPolling();
+  } catch (e) {
+    showToast(e.message || "Error");
   }
-  const whBtn = $("fixCloudWebhookBtn");
-  if (whBtn) {
-    whBtn.onclick = async () => {
-      const r = await fetch("/api/cloud/webhook", { method: "POST", headers: { "X-Lang": getUiLang() } });
-      if (whEl) whEl.textContent = r.ok ? t("cloud.webhookOk") : t("cloud.webhookErr");
-    };
+}
+
+async function saveCloudConfigQuiet() {
+  const payload = {
+    cloud_url: ($("cfSiteUrlInput")?.value || "").trim(),
+    cloud_sync_token: ($("cfSyncTokenInput")?.value || "").trim(),
+    keep_token: true,
+    cloud_owner_phone: ($("cfOwnerPhoneVal")?.value || "").trim(),
+    cloud_owner_tg_id: ($("cfOwnerTgIdVal")?.value || "").trim(),
+    cloud_auto_sync: Boolean($("cfAutoSyncCheck")?.checked),
+  };
+  const res = await api("/api/cloud/config", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (res && res.ok) {
+    _cfHasSavedToken = Boolean(res.has_sync_token);
+    if ($("cfSyncTokenInput") && payload.cloud_sync_token) {
+      $("cfSyncTokenInput").value = "";
+      $("cfSyncTokenInput").placeholder = t("cf.tokenSavedPlaceholder");
+    }
   }
+  return res;
 }
 
 function updateQrModalView() {
@@ -5174,26 +5006,41 @@ function updateQrModalView() {
   const urlEl = $("lanUrlText");
   const ipBtn = $("qrTabIpBtn");
   const mdnsBtn = $("qrTabMdnsBtn");
+  const cloudBtn = $("qrTabCloudBtn");
+  const localPane = $("qrLocalPane");
+  const cloudPane = $("qrCloudPane");
+  const cloudInfoPane = $("qrCloudInfoPane");
+  const modeTabs = $("qrModeTabs");
   const ipPickerWrap = $("qrIpPickerWrap");
   const ipSelect = $("qrIpSelect");
-  const modeTabs = $("qrModeTabs");
 
   if (state.cloudMode) {
+    stopCloudSyncPolling();
     if (modeTabs) modeTabs.classList.add("hidden");
-    if (ipPickerWrap) ipPickerWrap.classList.add("hidden");
-    const cloudUrl = state.lanUrl || window.location.origin;
-    if (urlEl) urlEl.textContent = cloudUrl;
-    if (img) img.src = `/api/qr?mode=cloud&t=${Date.now()}`;
-    loadCloudInfoCard(cloudUrl);
+    if (localPane) localPane.classList.add("hidden");
+    if (cloudPane) cloudPane.classList.add("hidden");
+    if (cloudInfoPane) cloudInfoPane.classList.remove("hidden");
+    if (typeof loadCloudInfoCard === "function") loadCloudInfoCard(state.lanUrl || window.location.origin);
     return;
   }
-  const syncCardLocal = $("cloudSyncCard");
-  if (syncCardLocal) syncCardLocal.classList.add("hidden");
   if (modeTabs) modeTabs.classList.remove("hidden");
+  if (cloudInfoPane) cloudInfoPane.classList.add("hidden");
 
   if (state.qrMode === "mdns" && !state.mdnsUrl) state.qrMode = "ip";
+  if (state.qrMode === "cloud" && !state.isLocalClient) state.qrMode = "ip";
   if (ipBtn) ipBtn.classList.toggle("active", state.qrMode === "ip");
   if (mdnsBtn) mdnsBtn.classList.toggle("active", state.qrMode === "mdns");
+  if (cloudBtn) cloudBtn.classList.toggle("active", state.qrMode === "cloud");
+
+  if (state.qrMode === "cloud") {
+    if (localPane) localPane.classList.add("hidden");
+    if (cloudPane) cloudPane.classList.remove("hidden");
+    loadCloudConfigPane();
+    return;
+  }
+  stopCloudSyncPolling();
+  if (localPane) localPane.classList.remove("hidden");
+  if (cloudPane) cloudPane.classList.add("hidden");
 
   if (state.qrMode === "mdns" && state.mdnsUrl) {
     if (ipPickerWrap) ipPickerWrap.classList.add("hidden");
@@ -5241,200 +5088,6 @@ function bindEvents() {
   document.addEventListener("scroll", scheduleScrollDateUpdate, { capture: true, passive: true });
   window.addEventListener("touchmove", scheduleScrollDateUpdate, { passive: true });
   window.addEventListener("resize", scheduleScrollDateUpdate, { passive: true });
-
-  const CLOUD_COUNTRIES = [
-    { iso: "AT", name: "Австрия", code: "43", ph: "--- ------" },
-    { iso: "AZ", name: "Азербайджан", code: "994", ph: "-- --- -- --" },
-    { iso: "AM", name: "Армения", code: "374", ph: "-- --- ---" },
-    { iso: "BY", name: "Беларусь", code: "375", ph: "-- --- -- --" },
-    { iso: "BE", name: "Бельгия", code: "32", ph: "--- -- -- --" },
-    { iso: "BG", name: "Болгария", code: "359", ph: "-- --- ----" },
-    { iso: "GB", name: "Великобритания", code: "44", ph: "---- ------" },
-    { iso: "HU", name: "Венгрия", code: "36", ph: "-- --- ----" },
-    { iso: "DE", name: "Германия", code: "49", ph: "--- --------" },
-    { iso: "GR", name: "Греция", code: "30", ph: "--- --- ----" },
-    { iso: "GE", name: "Грузия", code: "995", ph: "--- -- -- --" },
-    { iso: "IL", name: "Израиль", code: "972", ph: "-- --- ----" },
-    { iso: "ID", name: "Индонезия", code: "62", ph: "--- ---- ----" },
-    { iso: "ES", name: "Испания", code: "34", ph: "--- --- ---" },
-    { iso: "IT", name: "Италия", code: "39", ph: "--- --- ----" },
-    { iso: "KZ", name: "Казахстан", code: "7", ph: "--- --- -- --" },
-    { iso: "CA", name: "Канада", code: "1", ph: "--- --- ----" },
-    { iso: "CY", name: "Кипр", code: "357", ph: "-- ------" },
-    { iso: "KG", name: "Киргизия", code: "996", ph: "--- ------" },
-    { iso: "LV", name: "Латвия", code: "371", ph: "-- --- ---" },
-    { iso: "LT", name: "Литва", code: "370", ph: "--- -----" },
-    { iso: "MD", name: "Молдова", code: "373", ph: "-- --- ---" },
-    { iso: "NL", name: "Нидерланды", code: "31", ph: "- --------" },
-    { iso: "NO", name: "Норвегия", code: "47", ph: "--- -- ---" },
-    { iso: "AE", name: "ОАЭ", code: "971", ph: "-- --- ----" },
-    { iso: "PL", name: "Польша", code: "48", ph: "--- --- ---" },
-    { iso: "PT", name: "Португалия", code: "351", ph: "--- --- ---" },
-    { iso: "RU", name: "Россия", code: "7", ph: "--- --- -- --" },
-    { iso: "RO", name: "Румыния", code: "40", ph: "--- --- ---" },
-    { iso: "RS", name: "Сербия", code: "381", ph: "-- -------" },
-    { iso: "SK", name: "Словакия", code: "421", ph: "--- --- ---" },
-    { iso: "US", name: "США", code: "1", ph: "--- --- ----" },
-    { iso: "TJ", name: "Таджикистан", code: "992", ph: "-- --- ----" },
-    { iso: "TH", name: "Таиланд", code: "66", ph: "- ---- ----" },
-    { iso: "TR", name: "Турция", code: "90", ph: "--- --- ----" },
-    { iso: "UZ", name: "Узбекистан", code: "998", ph: "-- --- -- --" },
-    { iso: "UA", name: "Украина", code: "380", ph: "-- --- -- --" },
-    { iso: "FI", name: "Финляндия", code: "358", ph: "-- --- ----" },
-    { iso: "FR", name: "Франция", code: "33", ph: "- -- -- -- --" },
-    { iso: "ME", name: "Черногория", code: "382", ph: "-- --- ---" },
-    { iso: "CZ", name: "Чехия", code: "420", ph: "--- --- ---" },
-    { iso: "CH", name: "Швейцария", code: "41", ph: "-- --- -- --" },
-    { iso: "SE", name: "Швеция", code: "46", ph: "-- --- ----" },
-    { iso: "EE", name: "Эстония", code: "372", ph: "---- ----" },
-  ];
-  const countrySelect = $("cloudCountrySelect");
-  const dialInput = $("cloudDialInput");
-  const phoneInput = $("cloudPhoneInput");
-  const countriesByLongestCode = [...CLOUD_COUNTRIES].sort((a, b) => b.code.length - a.code.length);
-  if (countrySelect && dialInput && phoneInput) {
-    countrySelect.innerHTML = `<option value="">${escapeHtml(t("cloud.countryPh"))}</option>` + CLOUD_COUNTRIES
-      .map((c) => `<option value="${c.iso}">${escapeHtml(c.name)} (+${c.code})</option>`)
-      .join("");
-    const applyCountry = (country, focusLocal = false) => {
-      if (!country) {
-        phoneInput.placeholder = t("cloud.phonePh");
-        return;
-      }
-      countrySelect.value = country.iso;
-      dialInput.value = country.code;
-      phoneInput.placeholder = country.ph || t("cloud.phonePh");
-      if (focusLocal) phoneInput.focus();
-    };
-    const splitFullInternational = (rawDigits) => {
-      const match = countriesByLongestCode.find((c) => rawDigits.startsWith(c.code));
-      if (!match) return false;
-      applyCountry(match, false);
-      phoneInput.value = rawDigits.slice(match.code.length);
-      return true;
-    };
-    countrySelect.onchange = () => {
-      const selected = CLOUD_COUNTRIES.find((c) => c.iso === countrySelect.value);
-      if (selected) applyCountry(selected, true);
-      else { dialInput.value = ""; phoneInput.placeholder = t("cloud.phonePh"); }
-    };
-    dialInput.oninput = () => {
-      const digits = dialInput.value.replace(/\D/g, "");
-      if (digits.length > 4 && splitFullInternational(digits)) { phoneInput.focus(); return; }
-      dialInput.value = digits.slice(0, 4);
-      const exact = CLOUD_COUNTRIES.find((c) => c.code === dialInput.value);
-      countrySelect.value = exact ? exact.iso : "";
-      phoneInput.placeholder = exact ? exact.ph : t("cloud.phonePh");
-    };
-    phoneInput.oninput = () => {
-      const raw = phoneInput.value.trim();
-      if (raw.startsWith("+")) {
-        const allDigits = raw.replace(/\D/g, "");
-        if (allDigits.length >= 6 && splitFullInternational(allDigits)) return;
-      }
-      phoneInput.value = raw.replace(/[^\d\s()-]/g, "");
-    };
-  }
-  let tgPollTimer = null;
-  let tgDeadline = 0;
-  let activeTgToken = "";
-  const stopTgWait = (restoreForm = true, cancelServer = false) => {
-    if (tgPollTimer) { clearInterval(tgPollTimer); tgPollTimer = null; }
-    if (cancelServer && activeTgToken) {
-      const tok = activeTgToken;
-      api("/api/auth/cancel", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: tok }),
-      }).catch(() => {});
-    }
-    activeTgToken = "";
-    if (restoreForm) {
-      if ($("authTgWaitBox")) $("authTgWaitBox").classList.add("hidden");
-      if ($("authCloudForm")) $("authCloudForm").classList.remove("hidden");
-    }
-  };
-  if ($("authTgCancelBtn")) $("authTgCancelBtn").onclick = () => stopTgWait(true, true);
-  const startTgWait = (reqToken, expiresInSec = 180) => {
-    stopTgWait(false, false);
-    activeTgToken = reqToken;
-    if ($("authCloudForm")) $("authCloudForm").classList.add("hidden");
-    if ($("authTgWaitBox")) $("authTgWaitBox").classList.remove("hidden");
-    tgDeadline = Date.now() + expiresInSec * 1000;
-    const updateCountdown = () => {
-      const left = Math.max(0, Math.ceil((tgDeadline - Date.now()) / 1000));
-      const m = Math.floor(left / 60);
-      const s = String(left % 60).padStart(2, "0");
-      if ($("authTgWaitText")) $("authTgWaitText").innerHTML = t("cloud.waitDesc", { time: `${m}:${s}` });
-    };
-    updateCountdown();
-    tgPollTimer = setInterval(async () => {
-      updateCountdown();
-      try {
-        const st = await api("/api/auth/poll", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token: reqToken }),
-        });
-        if (st.status === "approved") {
-          stopTgWait(true);
-          if (phoneInput) phoneInput.value = "";
-          await refreshStatus();
-        } else if (st.status === "denied") {
-          stopTgWait(true);
-          $("authError").textContent = t("cloud.errDenied");
-          $("authError").classList.remove("hidden");
-        } else if (st.status === "expired" || Date.now() > tgDeadline) {
-          stopTgWait(true);
-          $("authError").textContent = t("cloud.errExpired");
-          $("authError").classList.remove("hidden");
-        }
-      } catch (_) {}
-    }, 1500);
-  };
-  const cloudBtnDefaultHtml = $("cloudLoginBtn") ? $("cloudLoginBtn").innerHTML : "";
-  const submitCloudLogin = async () => {
-    $("authError").classList.add("hidden");
-    const dialDigits = dialInput ? dialInput.value.replace(/\D/g, "") : "";
-    const localDigits = phoneInput ? phoneInput.value.replace(/\D/g, "") : "";
-    const fullDigits = `${dialDigits}${localDigits}`;
-    if (!dialDigits) {
-      $("authError").textContent = t("cloud.errDial");
-      $("authError").classList.remove("hidden");
-      if (dialInput) dialInput.focus();
-      return;
-    }
-    if (localDigits.length < 5 || fullDigits.length < 7) {
-      $("authError").textContent = t("cloud.errPhone");
-      $("authError").classList.remove("hidden");
-      if (phoneInput) phoneInput.focus();
-      return;
-    }
-    $("cloudLoginBtn").disabled = true;
-    $("cloudLoginBtn").textContent = t("cloud.checking");
-    try {
-      const res = await api("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: `+${fullDigits}` }),
-      });
-      if (res && res.pending_tg && res.request_token) {
-        startTgWait(res.request_token, res.expires_in || 180);
-      } else {
-        if (phoneInput) phoneInput.value = "";
-        await refreshStatus();
-      }
-    } catch (e) {
-      $("authError").textContent = e.message;
-      $("authError").classList.remove("hidden");
-    } finally {
-      $("cloudLoginBtn").disabled = false;
-      $("cloudLoginBtn").innerHTML = cloudBtnDefaultHtml;
-    }
-  };
-  if ($("cloudLoginBtn")) $("cloudLoginBtn").onclick = submitCloudLogin;
-  if (dialInput) dialInput.onkeydown = (e) => { if (e.key === "Enter") submitCloudLogin(); };
-  if (phoneInput) phoneInput.onkeydown = (e) => { if (e.key === "Enter") submitCloudLogin(); };
 
   const runBotConnect = async (payload) => {
     $("authError").classList.add("hidden");
@@ -5517,19 +5170,34 @@ function bindEvents() {
     };
   }
 
-  $("logoutBtn").onclick = async () => {
+  const runLogout = async () => {
+    if ($("mobileMoreMenu")) $("mobileMoreMenu").classList.add("hidden");
     const ok = await uiConfirm(
-      t("logout.confirm"),
-      { title: t("logout.title"), confirmText: t("logout.confirmBtn"), danger: true }
+      t(state.cloudMode ? "logout.confirmCloud" : "logout.confirm"),
+      {
+        title: t(state.cloudMode ? "logout.titleCloud" : "logout.title"),
+        confirmText: t(state.cloudMode ? "logout.confirmBtnCloud" : "logout.confirmBtn"),
+        danger: true,
+      }
     );
     if (!ok) return;
     try {
       await api("/api/auth/logout", { method: "POST" });
       location.reload();
     } catch (e) {
-      showToast(e.message || t("logout.err"), 5000);
+      showToast(e.message || t(state.cloudMode ? "logout.errCloud" : "logout.err"), 5000);
     }
   };
+  $("logoutBtn").onclick = runLogout;
+  if ($("menuLogoutBtn")) $("menuLogoutBtn").onclick = runLogout;
+  if ($("menuQrBtn")) {
+    $("menuQrBtn").onclick = () => {
+      if ($("mobileMoreMenu")) $("mobileMoreMenu").classList.add("hidden");
+      updateQrModalView();
+      $("qrModal").classList.remove("hidden");
+    };
+  }
+  if (typeof bindCloudAuthEvents === "function") bindCloudAuthEvents();
 
   if ($("dismissWifiNoticeBtn")) {
     $("dismissWifiNoticeBtn").onclick = () => {
@@ -5546,6 +5214,7 @@ function bindEvents() {
 
   document.querySelectorAll(".sidebar .nav-item[data-view]").forEach((el) => {
     el.onclick = () => {
+      if (state.selectMode) setSelectMode(false);
       state.view = el.dataset.view; state.topicId = null; state.albumId = null; state.year = null;
       state.pageTitle = getViewTitle(state.view);
       updateActiveNav(); loadTopics(); loadAlbums(); loadCurrentScreen();
@@ -5576,7 +5245,11 @@ function bindEvents() {
     $("mobileMoreMenu").classList.add("hidden");
     const bar = $("mobileSearchBar"); bar.classList.toggle("hidden");
     if (!bar.classList.contains("hidden")) $("mobileSearchInput").focus();
-    else { $("mobileSearchInput").value = ""; state.search = ""; loadItems(true); }
+    else {
+      $("mobileSearchInput").value = "";
+      if ($("searchInput")) $("searchInput").value = "";
+      if (state.search) { state.search = ""; loadCurrentScreen(); }
+    }
   };
   $("menuRefreshBtn").onclick = async () => { $("mobileMoreMenu").classList.add("hidden"); await refreshStatus(); };
   document.querySelectorAll(".cols-segmented button").forEach((b) => {
@@ -5585,11 +5258,20 @@ function bindEvents() {
 
   let searchTimer = null;
   const onSearch = (val) => {
+    if ($("searchInput") && $("searchInput").value !== val) $("searchInput").value = val;
+    if ($("mobileSearchInput") && $("mobileSearchInput").value !== val) $("mobileSearchInput").value = val;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
+      if (state.selectMode) setSelectMode(false);
       state.search = val;
-      if (state.mobileTab === "collections" && !state.inCollectionDetail && val.trim()) { state.mobileTab = "library"; }
-      if (["places", "similar", "trash"].includes(state.view)) state.view = "all";
+      if (state.mobileTab === "collections" && !state.inCollectionDetail && val.trim()) {
+        state.mobileTab = "library";
+      }
+      if (val.trim() && ["places", "similar", "trash"].includes(state.view)) {
+        state.view = "all";
+        state.pageTitle = getViewTitle("all");
+        updateActiveNav();
+      }
       loadCurrentScreen();
     }, 240);
   };
@@ -5829,27 +5511,6 @@ function bindEvents() {
   if ($("backupFooterStatus")) $("backupFooterStatus").onclick = openBackupModal;
   if ($("menuBackupCacheBtn")) $("menuBackupCacheBtn").onclick = openBackupModal;
   if ($("mobileBackupStatus")) $("mobileBackupStatus").onclick = openBackupModal;
-  if ($("startOcrBtn")) {
-    $("startOcrBtn").onclick = async () => {
-      try {
-        await api("/api/ocr/start", { method: "POST" });
-        await pollBackgroundStatus();
-      } catch (e) {
-        showToast(e.message);
-      }
-    };
-  }
-  if ($("stopOcrBtn")) {
-    $("stopOcrBtn").onclick = async () => {
-      try {
-        await api("/api/ocr/stop", { method: "POST" });
-        await pollBackgroundStatus();
-      } catch (e) {
-        showToast(e.message);
-      }
-    };
-  }
-
   if ($("closeBackupModal")) $("closeBackupModal").onclick = () => $("backupModal").classList.add("hidden");
   if ($("backupModal")) {
     $("backupModal").onclick = (e) => {
@@ -5876,12 +5537,89 @@ function bindEvents() {
     updateQrModalView();
     $("qrModal").classList.remove("hidden");
   };
-  $("closeQrModal").onclick = () => $("qrModal").classList.add("hidden");
+  $("closeQrModal").onclick = () => {
+    stopCloudSyncPolling();
+    $("qrModal").classList.add("hidden");
+  };
+  if ($("qrModal")) {
+    $("qrModal").onclick = (e) => {
+      if (e.target === $("qrModal")) {
+        stopCloudSyncPolling();
+        $("qrModal").classList.add("hidden");
+      }
+    };
+  }
+  if ($("switchGroupModal")) {
+    $("switchGroupModal").onclick = (e) => {
+      if (e.target === $("switchGroupModal")) closeSwitchModal();
+    };
+  }
   if ($("qrTabIpBtn")) {
     $("qrTabIpBtn").onclick = () => { state.qrMode = "ip"; updateQrModalView(); };
   }
   if ($("qrTabMdnsBtn")) {
     $("qrTabMdnsBtn").onclick = () => { state.qrMode = "mdns"; updateQrModalView(); };
+  }
+  if ($("qrTabCloudBtn")) {
+    $("qrTabCloudBtn").onclick = () => { state.qrMode = "cloud"; updateQrModalView(); };
+  }
+  if ($("cfToggleBotTokenBtn")) {
+    $("cfToggleBotTokenBtn").onclick = () => {
+      const inp = $("cfBotTokenVal");
+      if (!inp) return;
+      inp.type = inp.type === "password" ? "text" : "password";
+    };
+  }
+  if ($("cfCopyBotTokenBtn")) $("cfCopyBotTokenBtn").onclick = () => copyFieldText($("cfBotTokenVal")?.value);
+  if ($("cfCopyChatIdBtn")) $("cfCopyChatIdBtn").onclick = () => copyFieldText($("cfChatIdVal")?.value);
+  if ($("cfCopyPhoneBtn")) $("cfCopyPhoneBtn").onclick = () => {
+    copyFieldText($("cfOwnerPhoneVal")?.value);
+    saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
+  };
+  if ($("cfCopyTgIdBtn")) $("cfCopyTgIdBtn").onclick = () => {
+    copyFieldText($("cfOwnerTgIdVal")?.value);
+    saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
+  };
+  if ($("cfOwnerPhoneVal")) {
+    $("cfOwnerPhoneVal").onchange = () => saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
+  }
+  if ($("cfOwnerTgIdVal")) {
+    $("cfOwnerTgIdVal").onchange = () => saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
+  }
+  if ($("cfSiteUrlInput")) {
+    $("cfSiteUrlInput").onchange = () => saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
+  }
+  if ($("cfSyncTokenInput")) {
+    $("cfSyncTokenInput").onchange = () => saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
+  }
+  if ($("cfAutoSyncCheck")) {
+    $("cfAutoSyncCheck").onchange = () => saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
+  }
+  if ($("cfSyncStartBtn")) {
+    $("cfSyncStartBtn").onclick = async () => {
+      const siteUrl = ($("cfSiteUrlInput")?.value || "").trim();
+      const rawTok = ($("cfSyncTokenInput")?.value || "").trim();
+      if (!siteUrl) { showToast(t("cf.needUrl")); return; }
+      if (!rawTok && !_cfHasSavedToken) { showToast(t("cf.needToken")); return; }
+      try {
+        await saveCloudConfigQuiet();
+        const res = await api("/api/cloud/sync/start", { method: "POST" });
+        if (res && res.sync) renderCloudSyncProgress(res.sync);
+        startCloudSyncPolling();
+      } catch (e) {
+        showToast(e.message || "Error", 5000);
+      }
+    };
+  }
+  if ($("cfSyncStopBtn")) {
+    $("cfSyncStopBtn").onclick = async () => {
+      try {
+        const res = await api("/api/cloud/sync/stop", { method: "POST" });
+        if (res && res.sync) renderCloudSyncProgress(res.sync);
+      } catch (e) {
+        showToast(e.message || "Error");
+      }
+    };
   }
   if ($("qrIpSelect")) {
     $("qrIpSelect").onchange = (e) => { state.qrSelectedIp = e.target.value; updateQrModalView(); };
@@ -5890,7 +5628,7 @@ function bindEvents() {
   $("syncBtn").onclick = async () => {
     try {
       const res = await api("/api/sync", { method: "POST" });
-      showToast((res && res.message) || t("cloud.webhookOk").replace("✅ ", ""));
+      if (res && res.message) showToast(res.message);
       await refreshStatus();
     } catch (e) {
       showToast(t("err.sync", { err: e.message }), 5000);
@@ -5913,6 +5651,7 @@ function bindEvents() {
       });
       if (!ok) return;
       const btn = $("stopUploadBtn");
+      state.stopRequestedUI = true;
       btn.disabled = true;
       btn.textContent = t("banner.stopping");
       try {
@@ -5921,6 +5660,7 @@ function bindEvents() {
         pollBackgroundStatus();
         setTimeout(() => pollBackgroundStatus(), 500);
       } catch (e) {
+        state.stopRequestedUI = false;
         btn.disabled = false;
         btn.textContent = t("banner.stop");
         showToast(e.message, 4500);
@@ -5968,12 +5708,12 @@ function bindEvents() {
   $("lbFavBtn").onclick = toggleCurrentFavorite;
   $("lbDeleteBtn").onclick = deleteCurrentItem;
   $("lbLiveBtn").onclick = playLiveCompanion;
-  $("lbInfoBtn").onclick = openInfoSheet;
-  $("lbBottomPill").onclick = openInfoSheet;
+  $("lbInfoBtn").onclick = () => openInfoSheet();
+  $("lbBottomPill").onclick = () => openInfoSheet();
   $("closeInfoSheet").onclick = closeInfoSheet;
 
   $("saveInfoTagsBtn").onclick = async () => {
-    const item = state.items[state.lightboxIndex];
+    const item = state.infoItem || state.items[state.lightboxIndex];
     if (!item) return;
     try {
       const res = await api(`/api/items/${item.id}/tags`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tags: $("infoTagsInput").value }) });
@@ -6036,7 +5776,11 @@ function bindEvents() {
       tgt && (["INPUT", "TEXTAREA", "SELECT"].includes(tgt.tagName) || tgt.isContentEditable)
     );
     if (state.story.open) {
-      if (e.key === "Escape") { closeStoryViewer(); return; }
+      if (e.key === "Escape") {
+        if ($("infoSheet") && !$("infoSheet").classList.contains("hidden")) { closeInfoSheet(); return; }
+        closeStoryViewer();
+        return;
+      }
       if (isTyping) return;
       if (e.key === "ArrowRight") { nextStorySlide(); return; }
       if (e.key === "ArrowLeft") { prevStorySlide(); return; }
@@ -6048,7 +5792,7 @@ function bindEvents() {
       if ($("tgLinkModal") && !$("tgLinkModal").classList.contains("hidden")) { $("tgLinkModal").classList.add("hidden"); return; }
       if ($("backupModal") && !$("backupModal").classList.contains("hidden")) { $("backupModal").classList.add("hidden"); return; }
       if ($("uploadModal") && !$("uploadModal").classList.contains("hidden")) { $("uploadModal").classList.add("hidden"); return; }
-      if ($("qrModal") && !$("qrModal").classList.contains("hidden")) { $("qrModal").classList.add("hidden"); return; }
+      if ($("qrModal") && !$("qrModal").classList.contains("hidden")) { stopCloudSyncPolling(); $("qrModal").classList.add("hidden"); return; }
       if (!$("contextMenu").classList.contains("hidden")) { closeContextMenu(); return; }
       if (!$("infoSheet").classList.contains("hidden")) { closeInfoSheet(); return; }
       if (!$("lightbox").classList.contains("hidden")) { closeLightbox(); return; }

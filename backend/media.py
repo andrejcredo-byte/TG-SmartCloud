@@ -9,11 +9,11 @@ import shutil
 import subprocess
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from PIL import ExifTags, Image, ImageOps
+from PIL import Image, ImageOps
 
 # Allow high-resolution panoramas (~200-300 MP) without DecompressionBombError
 Image.MAX_IMAGE_PIXELS = 300_000_000

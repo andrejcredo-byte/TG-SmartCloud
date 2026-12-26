@@ -153,12 +153,27 @@ def _salvage_corrupt_config(raw_text: str) -> Tuple[Dict[str, Any], bool]:
         ("bot_token", r'"bot_token"\s*:\s*"(\d+:[A-Za-z0-9_-]{16,})"'),
         ("bot_username", r'"bot_username"\s*:\s*"([^"\r\n]*)"'),
         ("forum_title", r'"forum_title"\s*:\s*"([^"\r\n]*)"'),
+        ("backup_telegram_url", r'"backup_telegram_url"\s*:\s*"([^"\r\n]*)"'),
         ("last_backup_sig", r'"last_backup_sig"\s*:\s*"([^"\r\n]*)"'),
+        ("cloud_url", r'"cloud_url"\s*:\s*"([^"\r\n]*)"'),
+        ("cloud_sync_token", r'"cloud_sync_token"\s*:\s*"([^"\r\n]*)"'),
+        ("cloud_owner_phone", r'"cloud_owner_phone"\s*:\s*"([^"\r\n]*)"'),
+        ("cloud_owner_tg_id", r'"cloud_owner_tg_id"\s*:\s*"([^"\r\n]*)"'),
     )
     for key, pat in str_patterns:
         m = re.search(pat, raw_text)
         if m:
             merged[key] = m.group(1)
+    bool_patterns = (
+        ("move_after_upload", r'"move_after_upload"\s*:\s*(true|false)'),
+        ("delete_after_upload", r'"delete_after_upload"\s*:\s*(true|false)'),
+        ("auto_detect_screenshots", r'"auto_detect_screenshots"\s*:\s*(true|false)'),
+        ("cloud_auto_sync", r'"cloud_auto_sync"\s*:\s*(true|false)'),
+    )
+    for key, pat in bool_patterns:
+        m = re.search(pat, raw_text)
+        if m:
+            merged[key] = m.group(1) == "true"
     had_raw_token = bool(re.search(r'"bot_token"\s*:\s*"[^"\s]', raw_text))
     lost_token = had_raw_token and not bool(merged.get("bot_token"))
     return merged, lost_token
@@ -223,6 +238,8 @@ def load_config() -> Dict[str, Any]:
             _CONFIG_CORRUPT_LOCKED = True
             _LAST_GOOD_CONFIG = dict(salvaged)
             return dict(salvaged)
+        # Transient OSError while config.json exists: lock writes so we never clobber a valid config
+        _CONFIG_CORRUPT_LOCKED = True
         return dict(DEFAULT_CONFIG)
 
 
@@ -241,6 +258,11 @@ def save_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
                     os.fsync(f.fileno())
                 except OSError:
                     pass
+            try:
+                if os.name != "nt":
+                    os.chmod(tmp_path, 0o600)
+            except OSError:
+                pass
             last_err: Optional[Exception] = None
             for attempt in range(5):
                 try:

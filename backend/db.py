@@ -3,7 +3,6 @@ from __future__ import annotations
 import calendar
 import os
 import re
-import shutil
 import sqlite3
 import tempfile
 import threading
@@ -253,6 +252,27 @@ def get_conn() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+@contextmanager
+def write_conn() -> Iterator[sqlite3.Connection]:
+    """Acquires an immediate SQLite write lock so concurrent read->write upgrades never hit instant SQLITE_BUSY."""
+    conn = sqlite3.connect(str(DB_PATH), timeout=30.0, check_same_thread=False, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.create_function("ULOWER", 1, lambda s: s.casefold() if isinstance(s, str) else s)
+    conn.execute("PRAGMA busy_timeout=30000;")
+    conn.execute("BEGIN IMMEDIATE;")
+    try:
+        yield conn
+        conn.execute("COMMIT;")
+    except BaseException:
+        try:
+            conn.execute("ROLLBACK;")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        conn.close()
+
+
 def set_db_meta(key: str, value: Optional[str]) -> None:
     with get_conn() as conn:
         if value is None:
@@ -339,7 +359,11 @@ def validate_backup_sqlite(src_path: Path) -> Dict[str, Any]:
     if header != b"SQLite format 3\x00":
         raise ValueError(bt("err_invalid_backup"))
 
-    conn = sqlite3.connect(str(src_path), timeout=10.0)
+    ro_uri = f"file:{src_path.resolve()}?mode=ro"
+    try:
+        conn = sqlite3.connect(ro_uri, uri=True, timeout=10.0)
+    except sqlite3.Error:
+        conn = sqlite3.connect(str(src_path), timeout=10.0)
     try:
         chk = conn.execute("PRAGMA quick_check;").fetchone()
         if not chk or str(chk[0]).lower() != "ok":
@@ -637,7 +661,7 @@ def find_topic_by_year_month(year: int, month: int) -> Optional[Dict[str, Any]]:
 
 
 def find_item_id_by_sha_or_meta(sha256: str, filename: str, file_size: int) -> Optional[int]:
-    """Returns active (non-trashed) item ID matching sha256 or (filename, file_size), or None."""
+    """Returns active (non-trashed) item ID matching sha256, or (filename, file_size) when sha256 is absent."""
     with get_conn() as conn:
         if sha256:
             row = conn.execute(
@@ -646,6 +670,12 @@ def find_item_id_by_sha_or_meta(sha256: str, filename: str, file_size: int) -> O
             ).fetchone()
             if row:
                 return int(row["id"])
+            # Only fall back to (filename, file_size) against legacy rows that lack a sha256 hash
+            row = conn.execute(
+                "SELECT id FROM items WHERE filename = ? AND file_size = ? AND (sha256 IS NULL OR sha256 = '') AND deleted_at IS NULL LIMIT 1",
+                (filename, file_size),
+            ).fetchone()
+            return int(row["id"]) if row else None
         row = conn.execute(
             "SELECT id FROM items WHERE filename = ? AND file_size = ? AND deleted_at IS NULL LIMIT 1",
             (filename, file_size),
@@ -659,7 +689,12 @@ def item_exists_by_sha_or_meta(sha256: str, filename: str, file_size: int) -> bo
 
 
 def upsert_item(item: Dict[str, Any]) -> int:
-    with get_conn() as conn:
+    with write_conn() as conn:
+        prev_row = conn.execute(
+            "SELECT deleted_at FROM items WHERE msg_id = ?",
+            (item["msg_id"],),
+        ).fetchone()
+        prev_deleted = bool(prev_row and prev_row["deleted_at"] is not None)
         conn.execute(
             """
             INSERT INTO items (
@@ -721,7 +756,9 @@ def upsert_item(item: Dict[str, Any]) -> int:
                 item.get("thumb_blob"),
             ),
         )
-        row = conn.execute("SELECT id FROM items WHERE msg_id = ?", (item["msg_id"],)).fetchone()
+        row = conn.execute("SELECT id, msg_id FROM items WHERE msg_id = ?", (item["msg_id"],)).fetchone()
+        if prev_deleted and row and row["msg_id"]:
+            _append_meta_msg_ids(conn, "cloud_sync_dirty_msg_ids", [int(row["msg_id"])])
         _bump_db_revision(conn)
         return int(row["id"])
 
@@ -769,6 +806,7 @@ def pair_live_photos() -> int:
             vid_buckets.setdefault((stem, v["day"]), []).append((int(v["id"]), _parse_iso_dt_opt(v["taken_at"])))
 
         used_vid_ids: set[int] = set()
+        paired_photo_ids: List[int] = []
         for p in photos:
             stem = Path(p["filename"]).stem.casefold()
             cands = vid_buckets.get((stem, p["day"]))
@@ -796,8 +834,10 @@ def pair_live_photos() -> int:
             if best_vid is not None:
                 used_vid_ids.add(best_vid)
                 conn.execute("UPDATE items SET live_video_id = ? WHERE id = ?", (best_vid, int(p["id"])))
+                paired_photo_ids.append(int(p["id"]))
                 paired += 1
         if paired:
+            _mark_ids_dirty(conn, paired_photo_ids)
             _bump_db_revision(conn)
     return paired
 
@@ -1164,6 +1204,42 @@ def _append_meta_msg_ids(conn: sqlite3.Connection, meta_key: str, msg_ids: List[
     )
 
 
+def remove_meta_msg_ids(meta_key: str, handled: List[int]) -> None:
+    """Atomically removes handled msg_ids from a comma-separated db_meta list (prevents lost-update races)."""
+    if not handled:
+        return
+    handled_set = {int(x) for x in handled}
+    with write_conn() as conn:
+        row = conn.execute("SELECT value FROM db_meta WHERE key = ?", (meta_key,)).fetchone()
+        remaining: List[int] = []
+        if row and row["value"]:
+            for part in str(row["value"]).split(","):
+                part = part.strip()
+                if part.isdigit():
+                    val = int(part)
+                    if val > 0 and val not in handled_set:
+                        remaining.append(val)
+        val = ",".join(str(x) for x in sorted(set(remaining)))
+        conn.execute(
+            "INSERT OR REPLACE INTO db_meta (key, value) VALUES (?, ?)",
+            (meta_key, val),
+        )
+
+
+def has_other_item_with_thumb(thumb_path: str, exclude_ids: List[int]) -> bool:
+    """Returns True if any remaining DB item still references the same thumbnail file."""
+    if not thumb_path:
+        return False
+    clean_excl = sorted({int(i) for i in exclude_ids})
+    with get_conn() as conn:
+        if not clean_excl:
+            row = conn.execute("SELECT 1 FROM items WHERE thumb_path = ? LIMIT 1", (thumb_path,)).fetchone()
+            return row is not None
+        excl_set = set(clean_excl)
+        rows = conn.execute("SELECT id FROM items WHERE thumb_path = ?", (thumb_path,)).fetchall()
+        return any(int(r["id"]) not in excl_set for r in rows)
+
+
 def _mark_ids_dirty(conn: sqlite3.Connection, item_ids: List[int]) -> None:
     if not item_ids:
         return
@@ -1176,7 +1252,7 @@ def _mark_ids_dirty(conn: sqlite3.Connection, item_ids: List[int]) -> None:
 
 
 def toggle_favorite(item_id: int) -> Optional[bool]:
-    with get_conn() as conn:
+    with write_conn() as conn:
         row = conn.execute(
             "SELECT is_favorite, msg_id FROM items WHERE id = ? AND deleted_at IS NULL",
             (item_id,),
@@ -1193,8 +1269,10 @@ def toggle_favorite(item_id: int) -> Optional[bool]:
 
 def update_item_tags(item_id: int, tags: str) -> Optional[str]:
     cleaned = " ".join(t if t.startswith("#") else f"#{t}" for t in tags.replace(",", " ").split() if t.strip())
-    with get_conn() as conn:
-        conn.execute("UPDATE items SET tags = ? WHERE id = ?", (cleaned, item_id))
+    with write_conn() as conn:
+        cur = conn.execute("UPDATE items SET tags = ? WHERE id = ? AND deleted_at IS NULL", (cleaned, item_id))
+        if cur.rowcount == 0:
+            return None
         _mark_ids_dirty(conn, [int(item_id)])
         _bump_db_revision(conn)
         return cleaned
@@ -1247,18 +1325,21 @@ def soft_delete_items(item_ids: List[int]) -> List[int]:
     if not item_ids:
         return []
     now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    with get_conn() as conn:
+    with write_conn() as conn:
         expanded = _expand_with_live_companions(conn, item_ids)
         if not expanded:
             return []
+        changed = 0
         for chunk in _iter_id_chunks(expanded):
             placeholders = ",".join("?" for _ in chunk)
-            conn.execute(
+            cur = conn.execute(
                 f"UPDATE items SET deleted_at = ? WHERE id IN ({placeholders}) AND deleted_at IS NULL",
                 [now_iso, *chunk],
             )
-        _mark_ids_dirty(conn, expanded)
-        _bump_db_revision(conn)
+            changed += cur.rowcount or 0
+        if changed:
+            _mark_ids_dirty(conn, expanded)
+            _bump_db_revision(conn)
         return expanded
 
 
@@ -1375,7 +1456,7 @@ def delete_items_by_ids(item_ids: List[int]) -> None:
     if not item_ids:
         return
     clean_ids = sorted({int(i) for i in item_ids})
-    with get_conn() as conn:
+    with write_conn() as conn:
         deleted_msg_ids: List[int] = []
         for chunk in _iter_id_chunks(clean_ids):
             placeholders = ",".join("?" for _ in chunk)

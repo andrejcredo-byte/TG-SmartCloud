@@ -34,7 +34,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import cloud_sync, db, similarity
-from .i18n import SUPPORTED_LANGUAGES, bt, get_lang, reset_request_lang, set_request_lang
+from .i18n import SUPPORTED_LANGUAGES, bt, reset_request_lang, set_request_lang
 from .bot_client import (
     HEAVY_COPY_BATCH_SIZE,
     MAX_BOT_DOWNLOAD_BYTES,
@@ -66,7 +66,6 @@ from .config import (
     get_local_ips,
     get_mdns_hostname,
     load_config,
-    save_config,
     update_config,
 )
 
@@ -349,12 +348,11 @@ async def csrf_origin_guard(request: Request, call_next):
             referer = (request.headers.get("referer") or "").strip()
             if origin and origin.lower() != "null":
                 origin_netloc = urlparse(origin).netloc
-                if req_host and origin_netloc:
-                    if _normalize_host_port(origin_netloc) != _normalize_host_port(req_host):
-                        return JSONResponse(
-                            status_code=403,
-                            content={"detail": bt("csrf_origin")},
-                        )
+                if not origin_netloc or (req_host and _normalize_host_port(origin_netloc) != _normalize_host_port(req_host)):
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": bt("csrf_origin")},
+                    )
             elif origin.lower() == "null":
                 return JSONResponse(
                     status_code=403,
@@ -567,9 +565,12 @@ async def api_open_folder(payload: OpenFolderPayload, request: Request) -> Dict[
     return {"ok": True, "path": str(target)}
 
 
+_SUBPROC_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+
+
 def _pick_folder_native() -> Optional[str]:
     """Opens a native OS folder picker dialog and returns the selected path, or None if cancelled."""
-    prompt_text = bt("pick_folder_prompt").replace('"', "").replace("'", "")
+    prompt_text = bt("pick_folder_prompt").replace("\\", "").replace('"', "").replace("'", "")
     if sys.platform == "darwin":
         script = (
             'try\n'
@@ -582,6 +583,8 @@ def _pick_folder_native() -> Optional[str]:
             ["osascript", "-e", script],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=300,
         )
         if proc.returncode != 0:
@@ -593,6 +596,7 @@ def _pick_folder_native() -> Optional[str]:
         return out or None
 
     if sys.platform == "win32":
+        # Note: FolderBrowserDialog.UseDescriptionForTitle is .NET Core 3+ only; omit for PowerShell 5.1 / .NET 4.8 compat.
         ps_script = (
             "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
             "Add-Type -AssemblyName System.Windows.Forms; "
@@ -601,7 +605,6 @@ def _pick_folder_native() -> Optional[str]:
             "$owner.ShowInTaskbar = $false; $owner.Opacity = 0; $owner.Show(); $owner.Activate(); "
             "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; "
             f"$dlg.Description = '{prompt_text}'; "
-            "$dlg.UseDescriptionForTitle = $true; "
             "$res = $dlg.ShowDialog($owner); "
             "$owner.Close(); $owner.Dispose(); "
             "if ($res -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Write($dlg.SelectedPath) }"
@@ -611,6 +614,8 @@ def _pick_folder_native() -> Optional[str]:
             capture_output=True,
             text=True,
             encoding="utf-8",
+            errors="replace",
+            creationflags=_SUBPROC_FLAGS,
             timeout=300,
         )
         if proc.returncode != 0:
@@ -625,7 +630,7 @@ def _pick_folder_native() -> Optional[str]:
         ["kdialog", "--getexistingdirectory", str(Path.home())],
     ):
         if shutil.which(cmd[0]):
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
             if proc.returncode != 0:
                 return None
             out = (proc.stdout or "").strip()
@@ -781,6 +786,7 @@ async def api_restore_backup(request: Request, file: UploadFile = File(...)) -> 
     if (
         bot_manager.upload_state.get("running")
         or bot_manager.heavy_state.get("running")
+        or cloud_sync.cloud_sync_manager.get_status().get("running")
     ):
         raise HTTPException(
             status_code=409,
@@ -963,6 +969,8 @@ def _copy_files_to_clipboard_native(paths: List[Path]) -> None:
             capture_output=True,
             text=True,
             encoding="utf-8",
+            errors="replace",
+            creationflags=_SUBPROC_FLAGS,
             timeout=30,
         )
         if proc.returncode != 0:
@@ -983,7 +991,8 @@ def _copy_files_to_clipboard_native(paths: List[Path]) -> None:
 
 
 @app.post("/api/heavy/prepare")
-async def api_heavy_prepare() -> Dict[str, Any]:
+async def api_heavy_prepare(request: Request) -> Dict[str, Any]:
+    _require_local_request(request, "action_default")
     try:
         res = await bot_manager.prepare_heavy_inbox()
         summary = await asyncio.to_thread(bot_manager.get_heavy_queue_summary)
@@ -1038,7 +1047,8 @@ async def api_heavy_clear_external(request: Request) -> Dict[str, Any]:
 
 
 @app.post("/api/heavy/stop")
-async def api_heavy_stop() -> Dict[str, Any]:
+async def api_heavy_stop(request: Request) -> Dict[str, Any]:
+    _require_local_request(request, "action_default")
     return await bot_manager.stop_heavy_poller()
 
 
@@ -1139,18 +1149,21 @@ async def api_thumb(filename: str) -> FileResponse:
 
 
 def _trim_video_cache(max_bytes: int = 500 * 1024 * 1024) -> None:
-    files = [
-        p
-        for p in VIDEO_CACHE_DIR.glob("*")
-        if p.is_file() and not p.name.startswith(".tmp_")
-    ]
-    files.sort(key=lambda p: p.stat().st_mtime)
-    total = sum(p.stat().st_size for p in files)
-    for p in files:
+    entries: List[Tuple[float, int, Path]] = []
+    for p in VIDEO_CACHE_DIR.glob("*"):
+        if not p.is_file() or p.name.startswith(".tmp_"):
+            continue
+        try:
+            st = p.stat()
+            entries.append((st.st_mtime, st.st_size, p))
+        except OSError:
+            continue
+    entries.sort(key=lambda item: item[0])
+    total = sum(sz for _, sz, _ in entries)
+    for _, sz, p in entries:
         if total <= max_bytes:
             break
         try:
-            sz = p.stat().st_size
             p.unlink(missing_ok=True)
             total -= sz
         except OSError:
@@ -1162,7 +1175,8 @@ async def api_stream_video(item_id: int) -> Response:
     item = db.get_item_by_id(item_id)
     if not item:
         raise HTTPException(status_code=404, detail=bt("err_file_not_found"))
-    ext = Path(item["filename"]).suffix.lower() or ".mp4"
+    raw_ext = Path(str(item["filename"])).suffix.lower()
+    ext = raw_ext if re.fullmatch(r"\.[a-z0-9]{1,8}", raw_ext) else ".mp4"
     msg_id = int(item["msg_id"])
     cache_path = VIDEO_CACHE_DIR / f"{msg_id}{ext}"
 
@@ -1274,6 +1288,8 @@ async def api_toggle_favorite(item_id: int) -> Dict[str, Any]:
 @app.patch("/api/items/{item_id}/tags")
 async def api_update_tags(item_id: int, payload: TagsPayload) -> Dict[str, Any]:
     cleaned = db.update_item_tags(item_id, payload.tags)
+    if cleaned is None:
+        raise HTTPException(status_code=404, detail=bt("err_file_not_found"))
     bot_manager.schedule_auto_backup(delay_sec=20.0)
     return {"ok": True, "tags": cleaned}
 
@@ -1359,14 +1375,21 @@ async def _build_zip_archive_parallel(
     os.close(fd)
     tmp_zip = Path(tmp_zip_str)
 
-    used_names: set[str] = set()
+    used_names_lower: set[str] = set()
     plan: List[Tuple[Dict[str, Any], str]] = []
     for item in eligible:
-        name = item["filename"]
-        if name in used_names:
-            name = f"{Path(name).stem}_{item['id']}{Path(name).suffix}"
-        used_names.add(name)
-        plan.append((item, name))
+        name = sanitize_filename(item.get("filename"), fallback=f"item_{item['id']}.bin")
+        stem = Path(name).stem
+        suffix = Path(name).suffix
+        cand = name
+        if cand.casefold() in used_names_lower:
+            cand = f"{stem}_{item['id']}{suffix}"
+        seq = 2
+        while cand.casefold() in used_names_lower:
+            cand = f"{stem}_{item['id']}_{seq}{suffix}"
+            seq += 1
+        used_names_lower.add(cand.casefold())
+        plan.append((item, cand))
 
     sem = asyncio.Semaphore(ZIP_DOWNLOAD_CONCURRENCY)
     zip_write_lock = asyncio.Lock()
@@ -1650,7 +1673,8 @@ async def api_batch_zip_job_download(job_id: str) -> FileResponse:
 
 
 @app.post("/api/inbox/upload")
-async def api_upload_inbox(background_tasks: BackgroundTasks, tags: str = Form(default="")) -> Dict[str, Any]:
+async def api_upload_inbox(request: Request, background_tasks: BackgroundTasks, tags: str = Form(default="")) -> Dict[str, Any]:
+    _require_local_request(request, "action_default")
     if bot_manager.upload_state["running"]:
         return {"ok": True, "already_running": True, "upload": bot_manager.upload_state}
     background_tasks.add_task(bot_manager.process_inbox_background, tags)
@@ -1989,6 +2013,53 @@ async def api_cloud_sync_reset(request: Request) -> Dict[str, Any]:
 
 
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+if (WEB_DIR / "vendor").is_dir():
+    app.mount("/vendor", StaticFiles(directory=str(WEB_DIR / "vendor")), name="vendor")
+
+
+@app.get("/styles.css")
+async def serve_styles() -> FileResponse:
+    return FileResponse(WEB_DIR / "styles.css", media_type="text/css")
+
+
+@app.get("/i18n.js")
+async def serve_i18n_js() -> FileResponse:
+    return FileResponse(WEB_DIR / "i18n.js", media_type="application/javascript")
+
+
+@app.get("/app.js")
+async def serve_app_js() -> FileResponse:
+    return FileResponse(WEB_DIR / "app.js", media_type="application/javascript")
+
+
+@app.get("/cloud-auth.js")
+async def serve_cloud_auth_js() -> FileResponse:
+    return FileResponse(WEB_DIR / "cloud-auth.js", media_type="application/javascript")
+
+
+@app.get("/client-zip.js")
+async def serve_client_zip_js() -> FileResponse:
+    return FileResponse(WEB_DIR / "client-zip.js", media_type="application/javascript")
+
+
+@app.get("/icon-192.png")
+async def serve_icon_192() -> FileResponse:
+    return FileResponse(WEB_DIR / "icon-192.png", media_type="image/png")
+
+
+@app.get("/icon-512.png")
+async def serve_icon_512() -> FileResponse:
+    return FileResponse(WEB_DIR / "icon-512.png", media_type="image/png")
+
+
+@app.get("/icon-maskable-512.png")
+async def serve_icon_maskable_512() -> FileResponse:
+    return FileResponse(WEB_DIR / "icon-maskable-512.png", media_type="image/png")
+
+
+@app.get("/favicon-32.png")
+async def serve_favicon_32() -> FileResponse:
+    return FileResponse(WEB_DIR / "favicon-32.png", media_type="image/png")
 
 
 @app.get("/manifest.json")

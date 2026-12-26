@@ -50,6 +50,7 @@ function safeSessionSet(key, val) {
 
 const state = {
   forumId: null,
+  cloudMode: false,
   isLocalClient: false,
   galleryMode: safeLocalGet("tg_gallery_mode") === "grid" ? "grid" : "days",
   pickedFolder: null,
@@ -58,6 +59,12 @@ const state = {
   mdnsUrl: "",
   qrMode: "ip",
   qrSelectedIp: "",
+  activeZipJobId: null,
+  zipCancelledByUser: false,
+  lbLoadToken: 0,
+  lbCloseTimer: null,
+  storyCloseTimer: null,
+  stopRequestedUI: false,
   pendingConnect: null,
   view: "all", // all | favorites | photos | videos | screenshots | places | similar | trash
   topicId: null,
@@ -319,14 +326,31 @@ async function refreshStatsOnly() {
   } catch (_) {}
 }
 
+function formatApiErrorDetail(detail, fallback) {
+  if (!detail) return fallback;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail.map((d) => (d && typeof d === "object" ? (d.msg || JSON.stringify(d)) : String(d))).filter(Boolean);
+    return parts.join("; ") || fallback;
+  }
+  if (typeof detail === "object") return detail.message || detail.msg || JSON.stringify(detail);
+  return String(detail);
+}
+
 async function api(url, options = {}) {
   const headers = new Headers(options.headers || {});
   if (!headers.has("X-Lang")) headers.set("X-Lang", getUiLang());
   if (!headers.has("X-Requested-With")) headers.set("X-Requested-With", "TGSmartCloud");
+  if (typeof options.body === "string" && !headers.has("Content-Type") && /^\s*[\{\[]/.test(options.body)) {
+    headers.set("Content-Type", "application/json");
+  }
   const res = await fetch(url, { ...options, headers });
   if (!res.ok) {
     let msg = t("err.http", { status: res.status });
-    try { const data = await res.json(); msg = data.detail || msg; } catch (_) {}
+    try {
+      const data = await res.json();
+      msg = formatApiErrorDetail(data.detail || data.error, msg);
+    } catch (_) {}
     throw new Error(msg);
   }
   return res.json();
@@ -374,6 +398,13 @@ async function switchLanguage(nextLang) {
   renderPickedFolderUI();
   updateStatsUI(state.stats || {});
   updateBackupStatusUI(state.lastBackupTs);
+  if (typeof populateCloudCountrySelect === "function") populateCloudCountrySelect();
+  if ($("cfSyncTokenInput") && _cfHasSavedToken && !$("cfSyncTokenInput").value) {
+    $("cfSyncTokenInput").placeholder = t("cf.tokenSavedPlaceholder");
+  }
+  if ($("mobileSelectBtn") && state.selectMode) {
+    $("mobileSelectBtn").textContent = t("topbar.done");
+  }
   try {
     const freshStatus = await api("/api/status");
     updateToolsAndLocalUI(freshStatus);
@@ -527,14 +558,27 @@ function updateToolsAndLocalUI(data) {
       }).catch(() => {});
     }
   }
-  state.isLocalClient = Boolean(data.is_local_client);
+  state.cloudMode = Boolean(data.cloud_mode);
+  state.isLocalClient = !state.cloudMode && Boolean(data.is_local_client);
   state.hostPlatform = String(data.platform || state.hostPlatform || "");
   state.lanUrl = data.lan_url || "";
   state.lanIps = Array.isArray(data.lan_ips) ? data.lan_ips : (state.lanUrl ? [state.lanUrl] : []);
   state.mdnsUrl = data.mdns_url || "";
 
+  if ($("authCloudPane")) $("authCloudPane").classList.toggle("hidden", !state.cloudMode);
+  if ($("authBotPane")) $("authBotPane").classList.toggle("hidden", state.cloudMode);
+  if ($("logoutBtn")) $("logoutBtn").textContent = state.cloudMode ? t("nav.signOut") : t("nav.switchBot");
+  if ($("menuLogoutBtn")) $("menuLogoutBtn").classList.toggle("hidden", !state.cloudMode);
+  if ($("openQrBtn")) $("openQrBtn").title = state.cloudMode ? t("topbar.phoneTitleCloud") : t("topbar.phoneTitle");
+  if ($("backupFooterStatus")) $("backupFooterStatus").classList.toggle("hidden", state.cloudMode);
+  if ($("mobileBackupStatus")) $("mobileBackupStatus").classList.toggle("hidden", state.cloudMode);
+  if ($("menuBackupCacheBtn")) $("menuBackupCacheBtn").classList.toggle("hidden", state.cloudMode);
+  if ($("emptyMainDesc")) $("emptyMainDesc").textContent = state.cloudMode ? t("empty.mainDescCloud") : t("empty.mainDesc");
+  if ($("trashInfoText")) $("trashInfoText").innerHTML = state.cloudMode ? t("trash.infoCloud") : t("trash.info");
+  if ($("similarSearchDesc")) $("similarSearchDesc").textContent = state.cloudMode ? t("sim.searchingDescCloud") : t("sim.searchingDesc");
+
   if ($("openInboxFolderBtn")) $("openInboxFolderBtn").classList.toggle("hidden", !state.isLocalClient);
-  if ($("qrTabMdnsBtn")) $("qrTabMdnsBtn").classList.toggle("hidden", !state.mdnsUrl);
+  if ($("qrTabMdnsBtn")) $("qrTabMdnsBtn").classList.toggle("hidden", state.cloudMode || !state.mdnsUrl);
   if ($("qrTabCloudBtn")) $("qrTabCloudBtn").classList.toggle("hidden", !state.isLocalClient);
 
   if ($("installWarningBanner") && $("installWarningText")) {
@@ -549,16 +593,22 @@ function updateToolsAndLocalUI(data) {
 
   const uploadModalEl = $("uploadModal");
   if (uploadModalEl) {
-    const isRemote = !state.isLocalClient;
+    const isRemote = state.cloudMode || !state.isLocalClient;
     uploadModalEl.classList.toggle("is-remote-client", isRemote);
     if ($("uploadModalTitle")) {
-      $("uploadModalTitle").textContent = isRemote ? t("upload.titlePhone") : t("upload.titlePc");
+      $("uploadModalTitle").textContent = state.cloudMode
+        ? t("upload.titleCloud")
+        : (isRemote ? t("upload.titlePhone") : t("upload.titlePc"));
     }
     if ($("pcUploadSection")) {
       $("pcUploadSection").classList.toggle("hidden", isRemote);
     }
     if ($("directUploadBlock")) {
       $("directUploadBlock").classList.toggle("hidden", !isRemote);
+    }
+    if (state.cloudMode) {
+      if ($("dropzoneTitle")) $("dropzoneTitle").textContent = t("upload.dropTitleCloud");
+      if ($("dropzoneSub")) $("dropzoneSub").textContent = t("upload.dropSubCloud");
     }
   }
 
@@ -687,7 +737,7 @@ async function refreshStatus() {
   $("appShell").classList.remove("hidden");
   if (!state.selectMode) $("mobileNav").classList.remove("hidden");
 
-  if ($("wifiNoticeBanner") && !safeLocalGet("tg_wifi_notice_seen")) {
+  if ($("wifiNoticeBanner") && !state.cloudMode && !safeLocalGet("tg_wifi_notice_seen")) {
     $("wifiNoticeBanner").classList.remove("hidden");
   }
 
@@ -703,7 +753,7 @@ async function refreshStatus() {
 }
 
 async function pollBackgroundStatus() {
-  if ($("appShell").classList.contains("hidden")) return;
+  if (state.cloudMode || document.hidden || $("appShell").classList.contains("hidden")) return;
   try {
     const prevTotal = Number(state.stats && state.stats.total_items !== undefined ? state.stats.total_items : -1);
     const prevTrash = Number(state.stats && state.stats.total_trash !== undefined ? state.stats.total_trash : -1);
@@ -821,14 +871,15 @@ function updateBannerUI(upload, heavyState = null) {
     pauseBtn.classList.toggle("btn-primary", Boolean(upload.paused));
     if (stopBtn) {
       stopBtn.classList.remove("hidden");
-      stopBtn.disabled = false;
-      stopBtn.textContent = t("banner.stop");
+      stopBtn.disabled = Boolean(state.stopRequestedUI);
+      stopBtn.textContent = state.stopRequestedUI ? t("banner.stopping") : t("banner.stop");
     }
     $("statusBannerText").textContent = upload.status_text || t("banner.uploading");
     const processed = (upload.done || 0) + (upload.skipped || 0) + (upload.failed || 0) + (upload.heavy || 0);
     const pct = upload.total > 0 ? Math.round((processed / upload.total) * 100) : 10;
     $("statusProgressFill").style.width = `${pct}%`;
   } else if (heavyState && heavyState.running) {
+    state.stopRequestedUI = false;
     banner.classList.remove("hidden");
     pauseBtn.classList.add("hidden");
     if (stopBtn) stopBtn.classList.add("hidden");
@@ -836,6 +887,7 @@ function updateBannerUI(upload, heavyState = null) {
     const pct = heavyState.total > 0 ? Math.max(8, Math.round((heavyState.done / heavyState.total) * 100)) : 12;
     $("statusProgressFill").style.width = `${pct}%`;
   } else {
+    state.stopRequestedUI = false;
     banner.classList.add("hidden");
     if (stopBtn) stopBtn.classList.add("hidden");
   }
@@ -860,14 +912,14 @@ function renderYearsBar() {
   const allBtn = document.createElement("button");
   allBtn.className = "year-pill" + (state.year === null ? " active" : "");
   allBtn.textContent = t("nav.allYears");
-  allBtn.onclick = () => { state.year = null; renderYearsBar(); loadItems(true); };
+  allBtn.onclick = () => { if (state.selectMode) setSelectMode(false); state.year = null; renderYearsBar(); loadItems(true); };
   bar.appendChild(allBtn);
 
   for (const y of state.years) {
     const btn = document.createElement("button");
     btn.className = "year-pill" + (state.year === y.year ? " active" : "");
     btn.textContent = `${y.year} (${y.count})`;
-    btn.onclick = () => { state.year = y.year; renderYearsBar(); loadItems(true); };
+    btn.onclick = () => { if (state.selectMode) setSelectMode(false); state.year = y.year; renderYearsBar(); loadItems(true); };
     bar.appendChild(btn);
   }
 }
@@ -1301,7 +1353,11 @@ function bindStoryGestures() {
       if (dy > 95) {
         card.style.transition = "transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease";
         card.style.transform = "translate3d(0, 100%, 0) scale(0.85)";
-        setTimeout(closeStoryViewer, 180);
+        state.storyCloseTimer = setTimeout(() => {
+          state.storyCloseTimer = null;
+          if (viewer.classList.contains("hidden")) return;
+          closeStoryViewer();
+        }, 180);
       } else {
         card.style.transition = "transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), border-radius 0.24s ease";
         card.style.transform = "";
@@ -1420,6 +1476,7 @@ async function loadAlbums() {
     btn.className = "nav-item" + (state.albumId === a.id ? " active" : "");
     btn.innerHTML = `<span class="nav-item-left">${iconAlb}<span>${escapeHtml(a.name)}</span></span><span class="nav-badge">${Number(a.item_count || 0)}</span>`;
     btn.onclick = () => {
+      if (state.selectMode) setSelectMode(false);
       state.albumId = a.id;
       state.topicId = null;
       state.year = null;
@@ -1518,6 +1575,7 @@ async function loadTopics() {
     btn.className = "nav-item" + (state.topicId === tp.topic_id ? " active" : "");
     btn.innerHTML = `<span class="nav-item-left">${icon}<span>${escapeHtml(displayTitle)}</span></span><span class="nav-badge">${Number(tp.item_count || 0)}</span>`;
     btn.onclick = () => {
+      if (state.selectMode) setSelectMode(false);
       state.topicId = tp.topic_id;
       state.albumId = null;
       state.year = null;
@@ -1618,11 +1676,16 @@ function goBack() {
   if ($("infoSheet") && !$("infoSheet").classList.contains("hidden")) { closeInfoSheet(); return true; }
   if ($("lightbox") && !$("lightbox").classList.contains("hidden")) { closeLightbox(); return true; }
   const openModal = getOpenModalId();
-  if (openModal) { $(openModal).classList.add("hidden"); return true; }
+  if (openModal) {
+    if (openModal === "qrModal") stopCloudSyncPolling();
+    $(openModal).classList.add("hidden");
+    return true;
+  }
   if ($("mobileSearchBar") && !$("mobileSearchBar").classList.contains("hidden")) {
     $("mobileSearchBar").classList.add("hidden");
     $("mobileSearchInput").value = "";
-    if (state.search) { state.search = ""; loadItems(true); }
+    if ($("searchInput")) $("searchInput").value = "";
+    if (state.search) { state.search = ""; loadCurrentScreen(); }
     return true;
   }
   if (state.navBack.length > 0) {
@@ -1948,7 +2011,7 @@ async function renderTrashScreen(expectedToken = null) {
       state.deleting = true;
       state.deleteText = t("banner.purgingTrash");
       state.deletePct = 35;
-      updateBannerUI(null, null, null);
+      updateBannerUI(state.lastStatusData?.upload, state.lastStatusData?.heavy);
       try {
         const res = await api("/api/trash/purge", {
           method: "POST",
@@ -1969,7 +2032,7 @@ async function renderTrashScreen(expectedToken = null) {
         showToast(t("trash.purgeErr", { err: e.message }), 5000);
       } finally {
         state.deleting = false;
-        updateBannerUI(null, null, null);
+        updateBannerUI(state.lastStatusData?.upload, state.lastStatusData?.heavy);
       }
     };
 
@@ -2582,7 +2645,19 @@ async function loadItems(reset = true) {
     if (state.year !== null) params.set("year", String(state.year));
     if (state.search.trim()) params.set("search", state.search.trim());
     params.set("limit", "240");
-    params.set("offset", String(offset));
+    if (reset) {
+      params.set("offset", "0");
+    } else if (state.cloudMode) {
+      const last = state.items.length ? state.items[state.items.length - 1] : null;
+      if (last && last.taken_at && last.msg_id != null) {
+        params.set("before_taken_at", String(last.taken_at));
+        params.set("before_msg_id", String(last.msg_id));
+      } else {
+        params.set("offset", String(offset));
+      }
+    } else {
+      params.set("offset", String(offset));
+    }
 
     const data = await api(`/api/items?${params.toString()}`);
     if (token !== state.loadToken) return;
@@ -2590,7 +2665,8 @@ async function loadItems(reset = true) {
     const prevLen = reset ? 0 : state.items.length;
     if (reset) state.items = newItems;
     else state.items = state.items.concat(newItems);
-    state.totalItems = data.total || state.items.length;
+    if (data.total != null) state.totalItems = data.total;
+    else if (reset || state.items.length > state.totalItems) state.totalItems = state.items.length;
     state.hasMore = Boolean(data.has_more);
     const showCollections = state.mobileTab === "collections" && !state.inCollectionDetail && window.innerWidth <= 820;
     const isGallery = !showCollections && !["places", "similar", "trash"].includes(state.view);
@@ -2735,8 +2811,8 @@ function patchItemFavoriteInDOM(itemId, isFav, prevFavOverride = undefined) {
   if (prevFav !== Boolean(isFav) && state.stats) {
     state.stats.total_favorites = Math.max(0, Number(state.stats.total_favorites || 0) + (isFav ? 1 : -1));
     updateStatsUI(state.stats);
-    if (state.mobileTab === "collections" && !state.inCollectionDetail && typeof renderCollectionsMobile === "function") {
-      renderCollectionsMobile();
+    if (state.mobileTab === "collections" && !state.inCollectionDetail) {
+      renderCollections();
     }
   }
 
@@ -3313,6 +3389,13 @@ function openLightbox(index, navHint = "") {
     }
   };
 
+  state.lbLoadToken = (state.lbLoadToken || 0) + 1;
+  const myLoadToken = state.lbLoadToken;
+  if (state.lbCloseTimer) { clearTimeout(state.lbCloseTimer); state.lbCloseTimer = null; }
+  lb.classList.remove("lb-closing");
+  const baseMeta = `${formatDayHeader(item.taken_at)} • ${formatBytes(item.file_size)}${item.width && item.height ? ` • ${item.width}×${item.height}` : ""}`;
+  let initialMetaHint = "";
+
   if (item.media_type === "video" && !isTelegramOnly(item)) {
     imgEl.classList.add("hidden");
     vidEl.classList.remove("hidden");
@@ -3324,16 +3407,36 @@ function openLightbox(index, navHint = "") {
   } else {
     vidEl.classList.add("hidden");
     imgEl.classList.remove("hidden");
-    imgEl.src = item.thumb_path ? `/api/thumbs/${encodeURIComponent(item.thumb_path)}` : "";
+    const thumbUrl = item.thumb_path ? `/api/thumbs/${encodeURIComponent(item.thumb_path)}` : "";
+    imgEl.src = thumbUrl;
     if (item.media_type === "video" && isTelegramOnly(item)) {
       const sizeStr = formatBytes(item.file_size);
       showTgVideoOverlay(t("lb.videoOver20Overlay", { size: sizeStr }));
+    } else if (item.media_type === "photo") {
+      const canLoadOriginal = !isTelegramOnly(item);
+      initialMetaHint = canLoadOriginal ? t("lb.loadingOriginal") : t("lb.previewHint");
+      if (canLoadOriginal) {
+        const fullUrl = `/api/items/${item.id}/stream`;
+        const hiImg = new Image();
+        hiImg.onload = () => {
+          if (state.lbLoadToken !== myLoadToken || state.lightboxIndex !== index) return;
+          if (!hiImg.naturalWidth) {
+            $("lbMeta").textContent = `${baseMeta}${t("lb.previewHint")}`;
+            return;
+          }
+          imgEl.src = fullUrl;
+          $("lbMeta").textContent = `${baseMeta}${t("lb.originalLoaded")}`;
+        };
+        hiImg.onerror = () => {
+          if (state.lbLoadToken !== myLoadToken || state.lightboxIndex !== index) return;
+          $("lbMeta").textContent = `${baseMeta}${t("lb.previewHint")}`;
+        };
+        hiImg.src = fullUrl;
+      }
     }
   }
 
-  const dims = item.width && item.height ? ` • ${item.width}×${item.height}` : "";
-  const previewHint = item.media_type === "photo" ? t("lb.previewHint") : "";
-  $("lbMeta").textContent = `${formatDayHeader(item.taken_at)} • ${formatBytes(item.file_size)}${dims}${previewHint}`;
+  $("lbMeta").textContent = `${baseMeta}${initialMetaHint}`;
   lb.classList.remove("hidden");
 
   if (wasHidden) {
@@ -3382,7 +3485,10 @@ function closeLightbox() {
   if ($("lbTgOverlay")) $("lbTgOverlay").classList.add("hidden");
   closeInfoSheet();
   lb.classList.add("lb-closing");
-  setTimeout(() => {
+  if (state.lbCloseTimer) clearTimeout(state.lbCloseTimer);
+  state.lbCloseTimer = setTimeout(() => {
+    state.lbCloseTimer = null;
+    if (!lb.classList.contains("lb-closing")) return;
     lb.classList.add("hidden");
     lb.classList.remove("lb-closing", "lb-anim-open", "lb-immersive");
     lb.style.background = "";
@@ -4107,7 +4213,7 @@ async function deleteItemsByIds(ids) {
   state.deleting = true;
   state.deleteText = t("banner.movingTrash");
   state.deletePct = 40;
-  updateBannerUI(null, null, null);
+  updateBannerUI(state.lastStatusData?.upload, state.lastStatusData?.heavy);
 
   try {
     if (ids.length === 1) {
@@ -4130,7 +4236,7 @@ async function deleteItemsByIds(ids) {
     showToast(t("trash.deleteErr", { err: e.message }), 5000);
   } finally {
     state.deleting = false;
-    updateBannerUI(null, null, null);
+    updateBannerUI(state.lastStatusData?.upload, state.lastStatusData?.heavy);
   }
 }
 
@@ -4210,6 +4316,10 @@ async function zipItemsByIds(ids, overrideItems = null) {
   if (card) card.classList.remove("hidden");
   renderZipProgress(0, targetIds.length, 0, largeItems.length);
 
+  if (state.cloudMode && typeof runCloudClientZip === "function") {
+    return await runCloudClientZip({ selectedItems, targetIds, largeItems, btn, prev, card, cancelBtn });
+  }
+
   if (cancelBtn) {
     cancelBtn.disabled = false;
     cancelBtn.onclick = () => {
@@ -4271,8 +4381,12 @@ async function zipItemsByIds(ids, overrideItems = null) {
         showToast(t("dl.zipStarted", { files: pluralFiles(addedCount) }), 3500);
         maybeShowIOSHttpDownloadHint();
         if (skippedCount > 0) {
+          const skippedNames = new Set(Array.isArray(st.skipped_large) ? st.skipped_large : []);
+          const matchedLarge = largeItems.length
+            ? largeItems
+            : selectedItems.filter((it) => skippedNames.has(it.filename));
           openTelegramFallbackModal(
-            largeItems.length ? largeItems : selectedItems[0],
+            matchedLarge.length ? matchedLarge : selectedItems[0],
             t("dl.zipSkipped", { count: skippedCount })
           );
         }
@@ -4440,7 +4554,8 @@ function openPhotoContextMenu(e, ids, singleItem, singleIndex, cardEl) {
       label: t("ctx.fav"),
       run: async () => {
         const idSet = new Set(ids);
-        const targets = state.items.filter((it) => idSet.has(it.id) && !it.is_favorite);
+        const favPool = state.view === "similar" ? state.similarItems : state.items;
+        const targets = favPool.filter((it) => idSet.has(it.id) && !it.is_favorite);
         for (const it of targets) {
           try {
             const res = await api(`/api/items/${it.id}/favorite`, { method: "POST" });
@@ -4595,30 +4710,96 @@ async function deleteCurrentItem() {
   }
 }
 
+async function generateClientUploadThumb(file) {
+  const isImg = (file.type && file.type.startsWith("image/")) || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name || "");
+  if (!isImg) return { thumb: null, width: 0, height: 0 };
+  return new Promise((resolve) => {
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    const timer = setTimeout(() => {
+      URL.revokeObjectURL(objUrl);
+      resolve({ thumb: null, width: 0, height: 0 });
+    }, 6000);
+    img.onload = () => {
+      clearTimeout(timer);
+      try {
+        const w = img.naturalWidth || 0;
+        const h = img.naturalHeight || 0;
+        const maxSide = 400;
+        const scale = Math.min(1, maxSide / Math.max(w || 1, h || 1));
+        const cw = Math.max(1, Math.round((w || maxSide) * scale));
+        const ch = Math.max(1, Math.round((h || maxSide) * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, cw, ch);
+        canvas.toBlob(
+          (blob) => {
+            URL.revokeObjectURL(objUrl);
+            resolve({ thumb: blob || null, width: w, height: h });
+          },
+          "image/jpeg",
+          0.76
+        );
+      } catch (_) {
+        URL.revokeObjectURL(objUrl);
+        resolve({ thumb: null, width: 0, height: 0 });
+      }
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      URL.revokeObjectURL(objUrl);
+      resolve({ thumb: null, width: 0, height: 0 });
+    };
+    img.src = objUrl;
+  });
+}
+
 async function uploadDirectFiles(fileList) {
   const files = Array.from(fileList || []);
   if (!files.length) return;
   const statusEl = $("directUploadStatus");
   let okCount = 0, skipCount = 0, largeCount = 0, errCount = 0;
+  let lastErr = "";
+  const MAX_CLOUD_BYTES = 47 * 1024 * 1024;
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
+    if (state.cloudMode && f.size > MAX_CLOUD_BYTES) {
+      largeCount++;
+      continue;
+    }
     statusEl.textContent = t("upload.directUploading", { idx: i + 1, total: files.length, name: f.name });
-    const fd = new FormData(); fd.append("files", f);
+    const fd = new FormData();
+    fd.append("files", f);
+    if (state.cloudMode) {
+      if (f.lastModified) fd.append("last_modified", String(f.lastModified));
+      const meta = await generateClientUploadThumb(f);
+      if (meta.thumb) fd.append("thumb", meta.thumb, "thumb.jpg");
+      if (meta.width > 0) fd.append("width", String(meta.width));
+      if (meta.height > 0) fd.append("height", String(meta.height));
+    }
     try {
       const res = await api("/api/upload/files", { method: "POST", body: fd });
       const r = (res.results || [])[0];
       if (r && r.status === "skipped") skipCount++;
       else if (r && r.status === "heavy_file") largeCount++;
       else if (r && r.status === "uploaded") okCount++;
-      else errCount++;
-    } catch (_) { errCount++; }
+      else {
+        errCount++;
+        if (r && r.error) lastErr = `${f.name}: ${r.error}`;
+      }
+    } catch (e) {
+      errCount++;
+      if (e && e.message) lastErr = `${f.name}: ${e.message}`;
+    }
   }
   const parts = [t("upload.directPartOk", { n: okCount }), t("upload.directPartSkip", { n: skipCount })];
   if (largeCount > 0) parts.push(t("upload.directPartHeavy", { n: largeCount }));
   if (errCount > 0) parts.push(t("upload.directPartErr", { n: errCount }));
-  statusEl.textContent = t("upload.directDone", { parts: parts.join(", ") });
+  statusEl.textContent = t("upload.directDone", { parts: parts.join(", ") }) + (lastErr ? ` (${lastErr})` : "");
   await refreshStatus();
-  if (okCount > 0) {
+  if (okCount > 0 && !state.cloudMode) {
     setTimeout(() => { pollBackgroundStatus(); }, 16000);
   }
 }
@@ -4828,8 +5009,22 @@ function updateQrModalView() {
   const cloudBtn = $("qrTabCloudBtn");
   const localPane = $("qrLocalPane");
   const cloudPane = $("qrCloudPane");
+  const cloudInfoPane = $("qrCloudInfoPane");
+  const modeTabs = $("qrModeTabs");
   const ipPickerWrap = $("qrIpPickerWrap");
   const ipSelect = $("qrIpSelect");
+
+  if (state.cloudMode) {
+    stopCloudSyncPolling();
+    if (modeTabs) modeTabs.classList.add("hidden");
+    if (localPane) localPane.classList.add("hidden");
+    if (cloudPane) cloudPane.classList.add("hidden");
+    if (cloudInfoPane) cloudInfoPane.classList.remove("hidden");
+    if (typeof loadCloudInfoCard === "function") loadCloudInfoCard(state.lanUrl || window.location.origin);
+    return;
+  }
+  if (modeTabs) modeTabs.classList.remove("hidden");
+  if (cloudInfoPane) cloudInfoPane.classList.add("hidden");
 
   if (state.qrMode === "mdns" && !state.mdnsUrl) state.qrMode = "ip";
   if (state.qrMode === "cloud" && !state.isLocalClient) state.qrMode = "ip";
@@ -4975,19 +5170,34 @@ function bindEvents() {
     };
   }
 
-  $("logoutBtn").onclick = async () => {
+  const runLogout = async () => {
+    if ($("mobileMoreMenu")) $("mobileMoreMenu").classList.add("hidden");
     const ok = await uiConfirm(
-      t("logout.confirm"),
-      { title: t("logout.title"), confirmText: t("logout.confirmBtn"), danger: true }
+      t(state.cloudMode ? "logout.confirmCloud" : "logout.confirm"),
+      {
+        title: t(state.cloudMode ? "logout.titleCloud" : "logout.title"),
+        confirmText: t(state.cloudMode ? "logout.confirmBtnCloud" : "logout.confirmBtn"),
+        danger: true,
+      }
     );
     if (!ok) return;
     try {
       await api("/api/auth/logout", { method: "POST" });
       location.reload();
     } catch (e) {
-      showToast(e.message || t("logout.err"), 5000);
+      showToast(e.message || t(state.cloudMode ? "logout.errCloud" : "logout.err"), 5000);
     }
   };
+  $("logoutBtn").onclick = runLogout;
+  if ($("menuLogoutBtn")) $("menuLogoutBtn").onclick = runLogout;
+  if ($("menuQrBtn")) {
+    $("menuQrBtn").onclick = () => {
+      if ($("mobileMoreMenu")) $("mobileMoreMenu").classList.add("hidden");
+      updateQrModalView();
+      $("qrModal").classList.remove("hidden");
+    };
+  }
+  if (typeof bindCloudAuthEvents === "function") bindCloudAuthEvents();
 
   if ($("dismissWifiNoticeBtn")) {
     $("dismissWifiNoticeBtn").onclick = () => {
@@ -5004,6 +5214,7 @@ function bindEvents() {
 
   document.querySelectorAll(".sidebar .nav-item[data-view]").forEach((el) => {
     el.onclick = () => {
+      if (state.selectMode) setSelectMode(false);
       state.view = el.dataset.view; state.topicId = null; state.albumId = null; state.year = null;
       state.pageTitle = getViewTitle(state.view);
       updateActiveNav(); loadTopics(); loadAlbums(); loadCurrentScreen();
@@ -5034,7 +5245,11 @@ function bindEvents() {
     $("mobileMoreMenu").classList.add("hidden");
     const bar = $("mobileSearchBar"); bar.classList.toggle("hidden");
     if (!bar.classList.contains("hidden")) $("mobileSearchInput").focus();
-    else { $("mobileSearchInput").value = ""; state.search = ""; loadItems(true); }
+    else {
+      $("mobileSearchInput").value = "";
+      if ($("searchInput")) $("searchInput").value = "";
+      if (state.search) { state.search = ""; loadCurrentScreen(); }
+    }
   };
   $("menuRefreshBtn").onclick = async () => { $("mobileMoreMenu").classList.add("hidden"); await refreshStatus(); };
   document.querySelectorAll(".cols-segmented button").forEach((b) => {
@@ -5043,11 +5258,20 @@ function bindEvents() {
 
   let searchTimer = null;
   const onSearch = (val) => {
+    if ($("searchInput") && $("searchInput").value !== val) $("searchInput").value = val;
+    if ($("mobileSearchInput") && $("mobileSearchInput").value !== val) $("mobileSearchInput").value = val;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
+      if (state.selectMode) setSelectMode(false);
       state.search = val;
-      if (state.mobileTab === "collections" && !state.inCollectionDetail && val.trim()) { state.mobileTab = "library"; }
-      if (["places", "similar", "trash"].includes(state.view)) state.view = "all";
+      if (state.mobileTab === "collections" && !state.inCollectionDetail && val.trim()) {
+        state.mobileTab = "library";
+      }
+      if (val.trim() && ["places", "similar", "trash"].includes(state.view)) {
+        state.view = "all";
+        state.pageTitle = getViewTitle("all");
+        updateActiveNav();
+      }
       loadCurrentScreen();
     }, 240);
   };
@@ -5317,6 +5541,19 @@ function bindEvents() {
     stopCloudSyncPolling();
     $("qrModal").classList.add("hidden");
   };
+  if ($("qrModal")) {
+    $("qrModal").onclick = (e) => {
+      if (e.target === $("qrModal")) {
+        stopCloudSyncPolling();
+        $("qrModal").classList.add("hidden");
+      }
+    };
+  }
+  if ($("switchGroupModal")) {
+    $("switchGroupModal").onclick = (e) => {
+      if (e.target === $("switchGroupModal")) closeSwitchModal();
+    };
+  }
   if ($("qrTabIpBtn")) {
     $("qrTabIpBtn").onclick = () => { state.qrMode = "ip"; updateQrModalView(); };
   }
@@ -5343,6 +5580,12 @@ function bindEvents() {
     copyFieldText($("cfOwnerTgIdVal")?.value);
     saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
   };
+  if ($("cfOwnerPhoneVal")) {
+    $("cfOwnerPhoneVal").onchange = () => saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
+  }
+  if ($("cfOwnerTgIdVal")) {
+    $("cfOwnerTgIdVal").onchange = () => saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
+  }
   if ($("cfSiteUrlInput")) {
     $("cfSiteUrlInput").onchange = () => saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
   }
@@ -5408,6 +5651,7 @@ function bindEvents() {
       });
       if (!ok) return;
       const btn = $("stopUploadBtn");
+      state.stopRequestedUI = true;
       btn.disabled = true;
       btn.textContent = t("banner.stopping");
       try {
@@ -5416,6 +5660,7 @@ function bindEvents() {
         pollBackgroundStatus();
         setTimeout(() => pollBackgroundStatus(), 500);
       } catch (e) {
+        state.stopRequestedUI = false;
         btn.disabled = false;
         btn.textContent = t("banner.stop");
         showToast(e.message, 4500);
@@ -5463,12 +5708,12 @@ function bindEvents() {
   $("lbFavBtn").onclick = toggleCurrentFavorite;
   $("lbDeleteBtn").onclick = deleteCurrentItem;
   $("lbLiveBtn").onclick = playLiveCompanion;
-  $("lbInfoBtn").onclick = openInfoSheet;
-  $("lbBottomPill").onclick = openInfoSheet;
+  $("lbInfoBtn").onclick = () => openInfoSheet();
+  $("lbBottomPill").onclick = () => openInfoSheet();
   $("closeInfoSheet").onclick = closeInfoSheet;
 
   $("saveInfoTagsBtn").onclick = async () => {
-    const item = state.items[state.lightboxIndex];
+    const item = state.infoItem || state.items[state.lightboxIndex];
     if (!item) return;
     try {
       const res = await api(`/api/items/${item.id}/tags`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tags: $("infoTagsInput").value }) });
@@ -5531,7 +5776,11 @@ function bindEvents() {
       tgt && (["INPUT", "TEXTAREA", "SELECT"].includes(tgt.tagName) || tgt.isContentEditable)
     );
     if (state.story.open) {
-      if (e.key === "Escape") { closeStoryViewer(); return; }
+      if (e.key === "Escape") {
+        if ($("infoSheet") && !$("infoSheet").classList.contains("hidden")) { closeInfoSheet(); return; }
+        closeStoryViewer();
+        return;
+      }
       if (isTyping) return;
       if (e.key === "ArrowRight") { nextStorySlide(); return; }
       if (e.key === "ArrowLeft") { prevStorySlide(); return; }
@@ -5543,7 +5792,7 @@ function bindEvents() {
       if ($("tgLinkModal") && !$("tgLinkModal").classList.contains("hidden")) { $("tgLinkModal").classList.add("hidden"); return; }
       if ($("backupModal") && !$("backupModal").classList.contains("hidden")) { $("backupModal").classList.add("hidden"); return; }
       if ($("uploadModal") && !$("uploadModal").classList.contains("hidden")) { $("uploadModal").classList.add("hidden"); return; }
-      if ($("qrModal") && !$("qrModal").classList.contains("hidden")) { $("qrModal").classList.add("hidden"); return; }
+      if ($("qrModal") && !$("qrModal").classList.contains("hidden")) { stopCloudSyncPolling(); $("qrModal").classList.add("hidden"); return; }
       if (!$("contextMenu").classList.contains("hidden")) { closeContextMenu(); return; }
       if (!$("infoSheet").classList.contains("hidden")) { closeInfoSheet(); return; }
       if (!$("lightbox").classList.contains("hidden")) { closeLightbox(); return; }

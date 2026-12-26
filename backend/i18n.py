@@ -158,7 +158,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "err_heavy_drive_offline": "Файлы недоступны — подключите внешний диск и попробуйте снова.",
         "err_copy_clipboard": "Не удалось скопировать файлы в буфер обмена: {err}",
         "err_copy_clipboard_unsupported": "Копирование файлов в буфер обмена не поддерживается в этой системе.",
-        "err_too_large_short": ">49 МБ",
+        "err_too_large_short": ">50 МБ",
         "err_network_retries": "Сетевая ошибка после 5 попыток: {err}",
         "status_net_retry": "Сбой сети, повтор через {sec} сек ({name})...",
         "status_flood_wait": "Пауза по лимиту Telegram ({sec} сек)...",
@@ -177,15 +177,15 @@ STRINGS: Dict[str, Dict[str, str]] = {
 
         # Uploads & sync
         "status_ready": "Готов к работе",
-        "status_heavy_ready": "Готов к разбору тяжёлых файлов (>49 МБ)",
+        "status_heavy_ready": "Готов к разбору тяжёлых файлов (>50 МБ)",
         "err_empty_file_moved": "Пустой файл (0 байт) — перенесён в heavy_files/errors/",
         "err_empty_file_skipped": "Пустой файл (0 байт) — пропущен",
         "err_empty_file_short": "Пустой файл (0 байт)",
         "err_unsupported_file": "Неподдерживаемый формат файла (пропущен)",
-        "err_too_large_queued": "Больше 49 МБ ({mb} МБ) — добавлен в очередь (оригинал на месте)",
-        "err_too_large_moved": "Файл больше 49 МБ ({mb} МБ) — перенесён в heavy_files/",
-        "err_too_large_limit": "Файл больше 49 МБ ({mb} МБ) — превышает лимит Telegram-бота",
-        "err_too_large_web": "Файл {mb} МБ (>49 МБ) сохранён в heavy_files/ для разбора через тему «{topic}»",
+        "err_too_large_queued": "Больше 50 МБ ({mb} МБ) — добавлен в очередь (оригинал на месте)",
+        "err_too_large_moved": "Файл больше 50 МБ ({mb} МБ) — перенесён в heavy_files/",
+        "err_too_large_limit": "Файл больше 50 МБ ({mb} МБ) — превышает лимит Telegram-бота",
+        "err_too_large_web": "Файл {mb} МБ (>50 МБ) сохранён в heavy_files/ для разбора через тему «{topic}»",
         "upload_paused": "На паузе...",
         "upload_paused_progress": "На паузе ({done} из {total})",
         "upload_stopping": "Останавливаю загрузку...",
@@ -193,9 +193,9 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "upload_starting_folder": "Загружаю {total} файлов из «{name}»...",
         "upload_progress": "Обработано {processed} из {total} ({name})",
         "upload_done": "Готово: загружено {done}, дублей {skipped}, ошибок {failed}",
-        "upload_done_heavy": "Готово: загружено {done}, дублей {skipped}, ошибок {failed}, больших (>49 МБ): {heavy}",
+        "upload_done_heavy": "Готово: загружено {done}, дублей {skipped}, ошибок {failed}, больших (>50 МБ): {heavy}",
         "upload_stopped": "Остановлено: загружено {done}, дублей {skipped}, ошибок {failed}",
-        "upload_stopped_heavy": "Остановлено: загружено {done}, дублей {skipped}, ошибок {failed}, больших (>49 МБ): {heavy}",
+        "upload_stopped_heavy": "Остановлено: загружено {done}, дублей {skipped}, ошибок {failed}, больших (>50 МБ): {heavy}",
         "sync_done_live_topics": "Готово: склеено Live Photo — {live}, убрано пустых папок — {topics}",
         "sync_done_live": "Готово: склеено Live Photo — {live}",
         "sync_done_topics": "Готово: убрано пустых папок — {topics}",
@@ -220,10 +220,10 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "heavy_webhook_conflict": "Разбор больших файлов приостановлен: к этому боту подключён сайт Cloudflare 24/7 (активен webhook). Откройте сайт позже — он сам вернёт уведомления для входа.",
         "connect_webhook_note": "Бот был подключён к сайту Cloudflare 24/7 — откройте сайт один раз, чтобы вернуть подтверждение входа в боте.",
 
-        # Heavy files (>49 MB)
-        "heavy_empty": "Нет больших файлов (>49 МБ) в очереди",
+        # Heavy files (>50 MB)
+        "heavy_empty": "Нет больших файлов (>50 МБ) в очереди",
         "heavy_intro": (
-            "📥 Жду {count} больших файлов (>49 МБ).\n"
+            "📥 Жду {count} больших файлов (>50 МБ).\n"
             "Вставьте их сюда и отправьте строго без сжатия (как файл) — бот сам разложит всё по папкам и месяцам."
         ),
         "heavy_waiting": "Жду файлы в теме «{topic}» (осталось {count})...",
@@ -378,7 +378,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "err_heavy_drive_offline": "Files are unavailable — reconnect your external drive and try again.",
         "err_copy_clipboard": "Could not copy files to clipboard: {err}",
         "err_copy_clipboard_unsupported": "Copying files to clipboard is not supported on this OS.",
-        "err_too_large_short": ">49 MB",
+        "err_too_large_short": ">50 MB",
         "err_network_retries": "Network error after 5 attempts: {err}",
         "status_net_retry": "Network hiccup, retrying in {sec}s ({name})...",
         "status_flood_wait": "Waiting for Telegram rate limit ({sec}s)...",
@@ -397,15 +397,15 @@ STRINGS: Dict[str, Dict[str, str]] = {
 
         # Uploads & sync
         "status_ready": "Ready",
-        "status_heavy_ready": "Ready to sort large files (>49 MB)",
+        "status_heavy_ready": "Ready to sort large files (>50 MB)",
         "err_empty_file_moved": "Empty file (0 bytes) — moved to heavy_files/errors/",
         "err_empty_file_skipped": "Empty file (0 bytes) — skipped",
         "err_empty_file_short": "Empty file (0 bytes)",
         "err_unsupported_file": "Unsupported file format (skipped)",
-        "err_too_large_queued": "Over 49 MB ({mb} MB) — added to queue (original untouched)",
-        "err_too_large_moved": "File is over 49 MB ({mb} MB) — moved to heavy_files/",
-        "err_too_large_limit": "File is over 49 MB ({mb} MB) — exceeds Telegram bot upload limit",
-        "err_too_large_web": "File ({mb} MB, >49 MB) saved to heavy_files/ for sorting via “{topic}”",
+        "err_too_large_queued": "Over 50 MB ({mb} MB) — added to queue (original untouched)",
+        "err_too_large_moved": "File is over 50 MB ({mb} MB) — moved to heavy_files/",
+        "err_too_large_limit": "File is over 50 MB ({mb} MB) — exceeds Telegram bot upload limit",
+        "err_too_large_web": "File ({mb} MB, >50 MB) saved to heavy_files/ for sorting via “{topic}”",
         "upload_paused": "Paused...",
         "upload_paused_progress": "Paused ({done} of {total})",
         "upload_stopping": "Stopping upload...",
@@ -413,9 +413,9 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "upload_starting_folder": "Uploading {total} files from “{name}”...",
         "upload_progress": "Processed {processed} of {total} ({name})",
         "upload_done": "Done: uploaded {done}, duplicates {skipped}, errors {failed}",
-        "upload_done_heavy": "Done: uploaded {done}, duplicates {skipped}, errors {failed}, large (>49 MB): {heavy}",
+        "upload_done_heavy": "Done: uploaded {done}, duplicates {skipped}, errors {failed}, large (>50 MB): {heavy}",
         "upload_stopped": "Stopped: uploaded {done}, duplicates {skipped}, errors {failed}",
-        "upload_stopped_heavy": "Stopped: uploaded {done}, duplicates {skipped}, errors {failed}, large (>49 MB): {heavy}",
+        "upload_stopped_heavy": "Stopped: uploaded {done}, duplicates {skipped}, errors {failed}, large (>50 MB): {heavy}",
         "sync_done_live_topics": "Done: paired {live} Live Photos, removed {topics} empty folders",
         "sync_done_live": "Done: paired {live} Live Photos",
         "sync_done_topics": "Done: removed {topics} empty folders",
@@ -440,10 +440,10 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "heavy_webhook_conflict": "Large-file sorting paused: your Cloudflare 24/7 site is using this bot (webhook active). Open your cloud site afterward to restore login buttons.",
         "connect_webhook_note": "This bot was linked to a Cloudflare 24/7 site — open the site once to restore Telegram login confirmations.",
 
-        # Heavy files (>49 MB)
-        "heavy_empty": "No large files (>49 MB) in the queue",
+        # Heavy files (>50 MB)
+        "heavy_empty": "No large files (>50 MB) in the queue",
         "heavy_intro": (
-            "📥 Ready for {count} large file(s) (>49 MB).\n"
+            "📥 Ready for {count} large file(s) (>50 MB).\n"
             "Paste them here and send strictly without compression (as File) — the bot will sort them into folders and months automatically."
         ),
         "heavy_waiting": "Waiting for files in “{topic}” ({count} remaining)...",

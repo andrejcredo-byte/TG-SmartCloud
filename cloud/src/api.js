@@ -3,7 +3,7 @@
 const COOKIE_NAME = "tg_cloud_session";
 const SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 дней
 const MAX_BOT_UPLOAD_BYTES = 47 * 1024 * 1024;
-const MAX_BOT_DOWNLOAD_BYTES = 20 * 1024 * 1024;
+const MAX_BOT_DOWNLOAD_BYTES = 20_000_000;
 const TRASH_RETENTION_HOURS = 24;
 const SCREENSHOTS_TOPIC_TITLE = "Скриншоты";
 const MONTH_NAMES_RU = [
@@ -31,10 +31,11 @@ async function getStoredLang(db, fallback = "ru") {
 
 async function saveStoredLang(db, lang) {
   if (!db || (lang !== "ru" && lang !== "en")) return;
+  const nowSec = Math.floor(Date.now() / 1000);
   try {
     await db.prepare(
-      "INSERT INTO cache_kv (k, v, expires_at) VALUES ('ui_lang', ?, 253402300799) ON CONFLICT(k) DO UPDATE SET v = excluded.v, expires_at = excluded.expires_at"
-    ).bind(lang).run();
+      "INSERT INTO cache_kv (k, v, updated_at) VALUES ('ui_lang', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at"
+    ).bind(lang, nowSec).run();
   } catch (_) {}
 }
 
@@ -68,9 +69,14 @@ const CLOUD_I18N = {
     tgSpamSuffix: "\n\n🔕 Достигнут лимит уведомлений — алерты об ошибках приглушены на 5 мин.",
     tgBotReady: "🔐 Уведомления о входе в TG SmartCloud активны.",
     fileEmpty: "Пустой файл",
-    fileTooBig: "Файл больше 49 МБ (лимит Telegram Bot API)",
-    heavyDone: "✅ Все большие файлы из очереди разобраны!",
-    heavyNotFound: "⚠️ Файл «{name}» ({size} Б) в теме для больших файлов не найден в очереди.",
+    fileTooBig: "Файл больше 50 МБ (лимит Telegram Bot API)",
+    thumbMissing: "Миниатюра не найдена",
+    fileNotFound: "Файл не найден",
+    over20mb: "Файл больше 20 МБ — лимит скачивания Telegram Bot API. Откройте оригинал напрямую в Telegram.",
+    botGetFail: "Не удалось получить файл через бота — откройте оригинал напрямую в Telegram.",
+    syncDone: "Библиотека обновлена",
+    quotaDaily: "Достигнут суточный лимит бесплатной базы Cloudflare D1. Доступ автоматически восстановится в 00:00 UTC.",
+    unsupportedMethod: "Метод не поддерживается в облачном режиме",
     ipUnknown: "не определён",
   },
   en: {
@@ -102,9 +108,14 @@ const CLOUD_I18N = {
     tgSpamSuffix: "\n\n🔕 Notification limit reached — wrong-phone alerts muted for 5 min.",
     tgBotReady: "🔐 TG SmartCloud sign-in alerts are active.",
     fileEmpty: "Empty file",
-    fileTooBig: "File is larger than 49 MB (Telegram Bot API limit)",
-    heavyDone: "✅ All pending large files have been sorted!",
-    heavyNotFound: "⚠️ File “{name}” ({size} B) in the large-files topic was not found in the queue.",
+    fileTooBig: "File is over the 50 MB Telegram Bot API limit",
+    thumbMissing: "Thumbnail not found",
+    fileNotFound: "File not found",
+    over20mb: "File is over 20 MB (Telegram Bot API download limit). Open the original directly in Telegram.",
+    botGetFail: "Could not fetch file via bot — open the original directly in Telegram.",
+    syncDone: "Library refreshed",
+    quotaDaily: "Cloudflare D1 free daily limit reached. Access resets automatically at 00:00 UTC.",
+    unsupportedMethod: "This action is not available in cloud mode",
     ipUnknown: "unknown",
   },
 };
@@ -538,155 +549,6 @@ async function invalidateCache(db, keys = null) {
   } catch (_) {}
 }
 
-async function handleHeavyInboxMessage(env, msg, ownerId) {
-  const chatIdNum = Number(env.CHAT_ID || 0);
-  if (!msg || !chatIdNum || Number(msg.chat?.id) !== chatIdNum) return false;
-  const isOwner = ownerId && String(msg.from?.id || "") === ownerId;
-  const isAnonAdmin = Number(msg.sender_chat?.id) === chatIdNum;
-  if (!isOwner && !isAnonAdmin) return false;
-  const mediaObj = msg.document || msg.video;
-  if (!mediaObj) return false;
-
-  let tempRow = null;
-  try {
-    tempRow = await env.DB.prepare("SELECT v FROM cache_kv WHERE k = 'heavy_temp_topic_id' LIMIT 1").first();
-  } catch (_) {
-    return false;
-  }
-  const tempTopicId = Number(tempRow?.v || 0);
-  if (!tempTopicId || Number(msg.message_thread_id || 0) !== tempTopicId) return false;
-
-  const fileName = String(mediaObj.file_name || "").trim();
-  const fileSize = Number(mediaObj.file_size || 0);
-  let pending = null;
-  try {
-    if (fileName && fileSize > 0) {
-      pending = await env.DB.prepare(
-        "SELECT * FROM heavy_pending WHERE LOWER(filename) = LOWER(?) AND file_size = ? AND status = 'pending' LIMIT 1"
-      ).bind(fileName, fileSize).first();
-    }
-    if (!pending && fileSize > 0) {
-      const { results } = await env.DB.prepare(
-        "SELECT * FROM heavy_pending WHERE file_size = ? AND status = 'pending' LIMIT 2"
-      ).bind(fileSize).all();
-      if (results && results.length === 1) pending = results[0];
-    }
-    if (!pending && fileName) {
-      const { results } = await env.DB.prepare(
-        "SELECT * FROM heavy_pending WHERE LOWER(filename) = LOWER(?) AND status = 'pending' LIMIT 2"
-      ).bind(fileName).all();
-      if (results && results.length === 1) pending = results[0];
-    }
-  } catch (e) {
-    if (isMissingTableError(e)) return false;
-    throw e;
-  }
-  if (!pending) {
-    if (ownerId) {
-      const lang = await getStoredLang(env.DB, "ru");
-      await tgCall(env, "sendMessage", {
-        chat_id: ownerId,
-        text: ct(lang, "heavyNotFound", { name: fileName || "—", size: fileSize }),
-      }).catch(() => {});
-    }
-    return true;
-  }
-
-  const claim = await env.DB.prepare(
-    "UPDATE heavy_pending SET status = 'processing' WHERE id = ? AND status = 'pending'"
-  ).bind(Number(pending.id)).run();
-  if (!claim?.meta?.changes) return true;
-
-  try {
-    const targetTopicId = await getOrCreateTopic(
-      env,
-      pending.topic_title,
-      "month",
-      Number(pending.year),
-      Number(pending.month),
-    );
-    const copyParams = {
-      chat_id: chatIdNum,
-      from_chat_id: chatIdNum,
-      message_id: Number(msg.message_id),
-      caption: String(pending.caption || "").slice(0, 1020),
-    };
-    if (targetTopicId > 1) copyParams.message_thread_id = targetTopicId;
-    const copied = await tgCall(env, "copyMessage", copyParams);
-    const newMsgId = Number(copied?.message_id || 0);
-    if (!newMsgId) throw new Error("copyMessage не вернул message_id");
-
-    await tgCall(env, "deleteMessage", {
-      chat_id: chatIdNum,
-      message_id: Number(msg.message_id),
-    }).catch(() => {});
-
-    const botFileId = mediaObj.file_id || null;
-    const thumbFileId = (mediaObj.thumbnail || mediaObj.thumb || {}).file_id || null;
-    const heavyMonthDay = String(pending.taken_at || "").length >= 10 ? String(pending.taken_at).slice(5, 10) : null;
-    await env.DB.prepare(
-      `INSERT INTO items (
-        msg_id, topic_id, filename, media_type, mime_type, file_size, sha256,
-        width, height, taken_at, month_day, is_live_video, is_screenshot, is_favorite, tags,
-        duration, camera, gps_lat, gps_lon, bot_file_id, thumb_file_id
-      ) VALUES (?, ?, ?, 'video', ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, '', ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(msg_id) DO UPDATE SET
-        topic_id = excluded.topic_id,
-        month_day = COALESCE(excluded.month_day, items.month_day),
-        bot_file_id = COALESCE(excluded.bot_file_id, items.bot_file_id),
-        thumb_file_id = COALESCE(excluded.thumb_file_id, items.thumb_file_id)`
-    ).bind(
-      newMsgId,
-      targetTopicId,
-      pending.filename,
-      pending.mime_type || "video/quicktime",
-      Number(pending.file_size || fileSize),
-      pending.sha256 || null,
-      pending.width != null ? Number(pending.width) : null,
-      pending.height != null ? Number(pending.height) : null,
-      pending.taken_at,
-      heavyMonthDay,
-      pending.duration != null ? Number(pending.duration) : null,
-      pending.camera || null,
-      pending.gps_lat != null ? Number(pending.gps_lat) : null,
-      pending.gps_lon != null ? Number(pending.gps_lon) : null,
-      botFileId,
-      thumbFileId,
-    ).run();
-
-    const inserted = await env.DB.prepare("SELECT id FROM items WHERE msg_id = ?").bind(newMsgId).first();
-    if (env.THUMBS_DB && inserted?.id && pending.thumb_b64) {
-      const bin = atob(pending.thumb_b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      await env.THUMBS_DB.prepare("INSERT OR REPLACE INTO thumbs (id, data) VALUES (?, ?)")
-        .bind(Number(inserted.id), bytes)
-        .run();
-      await env.DB.prepare("UPDATE items SET thumb_path = ? WHERE id = ?")
-        .bind(String(inserted.id), Number(inserted.id))
-        .run();
-    }
-
-    await env.DB.prepare("DELETE FROM heavy_pending WHERE id = ?").bind(Number(pending.id)).run();
-    await invalidateCache(env.DB);
-    const remRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM heavy_pending").first().catch(() => null);
-    if (remRow && Number(remRow.cnt) === 0 && ownerId) {
-      const lang = await getStoredLang(env.DB, "ru");
-      await tgCall(env, "sendMessage", {
-        chat_id: ownerId,
-        text: ct(lang, "heavyDone"),
-      }).catch(() => {});
-    }
-  } catch (e) {
-    await env.DB.prepare("UPDATE heavy_pending SET status = 'pending' WHERE id = ?").bind(Number(pending.id)).run().catch(() => {});
-    await tgCall(env, "sendMessage", {
-      chat_id: ownerId,
-      text: `⚠️ Не удалось перенести ${pending.filename}: ${String(e?.message || e)}`,
-    }).catch(() => {});
-  }
-  return true;
-}
-
 async function getStats(db) {
   return getCachedOrCompute(db, "stats", 21600, async () => {
     const row = await db
@@ -898,13 +760,11 @@ async function getOrCreateTopic(env, title, kind = "month", year = null, month =
   if (existing) return Number(existing.topic_id);
 
   const chatId = Number(env.CHAT_ID);
-  if (!chatId) throw new Error("CHAT_ID не задан в настройках Cloudflare");
-  let topicId = 0;
-  try {
-    const res = await tgCall(env, "createForumTopic", { chat_id: chatId, name: title });
-    topicId = Number(res.message_thread_id);
-  } catch (_) {
-    topicId = 0;
+  if (!chatId) throw new Error("CHAT_ID is not configured in Cloudflare");
+  const res = await tgCall(env, "createForumTopic", { chat_id: chatId, name: title });
+  const topicId = Number(res?.message_thread_id || 0);
+  if (!Number.isFinite(topicId) || topicId <= 0) {
+    throw new Error("Could not create Telegram topic");
   }
   await env.DB
     .prepare(
@@ -950,16 +810,22 @@ async function cleanupEmptyMonthTopics(env) {
 
 async function pairLivePhotos(db) {
   const { results: photos } = await db
-    .prepare("SELECT id, filename, substr(taken_at, 1, 10) AS day FROM items WHERE media_type = 'photo' AND live_video_id IS NULL AND deleted_at IS NULL")
+    .prepare(
+      "SELECT id, filename, taken_at, substr(taken_at, 1, 10) AS day FROM items WHERE media_type = 'photo' AND live_video_id IS NULL AND deleted_at IS NULL ORDER BY taken_at ASC, id ASC"
+    )
     .all();
   const { results: videos } = await db
     .prepare(
-      `SELECT id, filename, substr(taken_at, 1, 10) AS day
+      `SELECT id, filename, taken_at, substr(taken_at, 1, 10) AS day
        FROM items
        WHERE media_type = 'video'
+         AND lower(filename) LIKE '%.mov'
+         AND is_live_video = 0
          AND deleted_at IS NULL
          AND (duration IS NULL OR duration <= 4.8)
-         AND file_size < 12000000`
+         AND file_size < 12000000
+         AND id NOT IN (SELECT live_video_id FROM items WHERE live_video_id IS NOT NULL AND deleted_at IS NULL)
+       ORDER BY taken_at ASC, id ASC`
     )
     .all();
 
@@ -967,16 +833,41 @@ async function pairLivePhotos(db) {
     const idx = name.lastIndexOf(".");
     return (idx > 0 ? name.slice(0, idx) : name).toLowerCase();
   };
-  const vidMap = new Map();
+  const parseTs = (iso) => {
+    const t = Date.parse(String(iso || "").replace(" ", "T"));
+    return Number.isFinite(t) ? t / 1000 : null;
+  };
+  const vidBuckets = new Map();
   for (const v of videos || []) {
-    vidMap.set(`${stemOf(v.filename)}|${v.day}`, Number(v.id));
+    const k = `${stemOf(v.filename)}|${v.day}`;
+    if (!vidBuckets.has(k)) vidBuckets.set(k, []);
+    vidBuckets.get(k).push({ id: Number(v.id), ts: parseTs(v.taken_at) });
   }
+  const usedVids = new Set();
   const stmts = [];
   for (const p of photos || []) {
-    const vidId = vidMap.get(`${stemOf(p.filename)}|${p.day}`);
-    if (vidId) {
-      stmts.push(db.prepare("UPDATE items SET live_video_id = ? WHERE id = ?").bind(vidId, Number(p.id)));
-      stmts.push(db.prepare("UPDATE items SET is_live_video = 1 WHERE id = ?").bind(vidId));
+    const cands = vidBuckets.get(`${stemOf(p.filename)}|${p.day}`);
+    if (!cands) continue;
+    const pTs = parseTs(p.taken_at);
+    let bestVid = null;
+    let bestDelta = Infinity;
+    for (const c of cands) {
+      if (usedVids.has(c.id)) continue;
+      if (pTs !== null && c.ts !== null) {
+        const delta = Math.abs(pTs - c.ts);
+        if (delta > 60) continue;
+        if (delta < bestDelta) {
+          bestDelta = delta;
+          bestVid = c.id;
+        }
+      } else if (bestVid === null) {
+        bestVid = c.id;
+      }
+    }
+    if (bestVid !== null) {
+      usedVids.add(bestVid);
+      stmts.push(db.prepare("UPDATE items SET live_video_id = ? WHERE id = ?").bind(bestVid, Number(p.id)));
+      stmts.push(db.prepare("UPDATE items SET is_live_video = 1 WHERE id = ?").bind(bestVid));
     }
   }
   for (let i = 0; i < stmts.length; i += 80) {
@@ -1172,7 +1063,9 @@ export async function onRequest(context) {
       let body = {};
       try { body = await request.json(); } catch (_) {}
       const lang = String(body.language || "").toLowerCase().trim() === "en" ? "en" : "ru";
-      await saveStoredLang(env.DB, lang);
+      if (await isAuthorized(request, env)) {
+        await saveStoredLang(env.DB, lang);
+      }
       return json({ ok: true, language: lang });
     }
 
@@ -1246,22 +1139,12 @@ export async function onRequest(context) {
       if (!(await isAuthorized(request, env))) {
         return errorJson(ct(getReqLang(request), "authRequired"), 401);
       }
-      const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=12&data=${encodeURIComponent(url.origin)}`;
-      const qrResp = await fetch(qrUrl);
-      if (!qrResp.ok) return errorJson(ct(getReqLang(request), "qrFail"), 502);
-      return new Response(qrResp.body, {
-        status: 200,
-        headers: {
-          "Content-Type": qrResp.headers.get("Content-Type") || "image/png",
-          "Cache-Control": "private, max-age=3600",
-          "X-Content-Type-Options": "nosniff",
-        },
-      });
+      // Never leak the private site URL to external QR APIs; return origin for client-side display/copy.
+      return json({ ok: true, url: url.origin, cloud_mode: true });
     }
 
     if (method === "POST" && path === "/auth/login") {
       const lang = getReqLang(request);
-      await saveStoredLang(env.DB, lang);
       const expectedPhone = normalizePhone(env.OWNER_PHONE || "");
       const ownerId = String(env.OWNER_TG_ID || "").trim();
       if (!expectedPhone || !getSigningSecret(env) || !ownerId || !String(env.BOT_TOKEN || "").trim()) {
@@ -1450,15 +1333,10 @@ export async function onRequest(context) {
       return json({ ok: true });
     }
 
-    if ((method === "POST" || method === "GET") && path === "/auth/poll") {
+    if (method === "POST" && path === "/auth/poll") {
       const lang = getReqLang(request);
-      let reqToken = "";
-      if (method === "POST") {
-        const body = await request.json().catch(() => ({}));
-        reqToken = String(body.token || "").trim();
-      } else {
-        reqToken = String(url.searchParams.get("token") || "").trim();
-      }
+      const body = await request.json().catch(() => ({}));
+      const reqToken = String(body.token || "").trim();
       if (!reqToken) return errorJson(ct(lang, "noToken"), 400);
       const nowSec = Math.floor(Date.now() / 1000);
       const row = await env.DB.prepare(
@@ -1481,7 +1359,8 @@ export async function onRequest(context) {
         if (!delRes?.meta?.changes) {
           return json({ status: "expired" });
         }
-        await recordAuthLog(env.DB, request, { event: "approved", phone: "Владелец" });
+        await recordAuthLog(env.DB, request, { event: "approved", phone: "Owner" });
+        await saveStoredLang(env.DB, lang);
         const sessionToken = await createSessionToken(env);
         return json({ status: "approved", ok: true }, 200, {
           "Set-Cookie": buildSessionCookie(request, sessionToken, SESSION_TTL_SEC),
@@ -1578,8 +1457,6 @@ export async function onRequest(context) {
             text: ct(lang, "tgBotReady"),
           }).catch(() => {});
         }
-      } else if (grpMsg) {
-        await handleHeavyInboxMessage(env, grpMsg, ownerId);
       }
       return json({ ok: true });
     }
@@ -1680,6 +1557,8 @@ export async function onRequest(context) {
             headers: {
               "Content-Type": contentType,
               "Cache-Control": "private, max-age=31536000, immutable",
+              "X-Content-Type-Options": "nosniff",
+              "X-Robots-Tag": "noindex, nofollow",
             },
           });
         }
@@ -1696,7 +1575,7 @@ export async function onRequest(context) {
       const fileId = fallbackRow?.thumb_file_id
         || (fallbackRow?.media_type === "photo" && Number(fallbackRow?.file_size || 0) <= 5 * 1024 * 1024 ? fallbackRow?.bot_file_id : null);
       if (!fileId) {
-        return errorJson("Миниатюра не найдена", 404);
+        return errorJson(ct(getReqLang(request), "thumbMissing"), 404);
       }
 
       const tgResp = await fetchTelegramFile(env, fileId);
@@ -1960,7 +1839,13 @@ export async function onRequest(context) {
       }
       if (search) {
         const sLow = search.toLowerCase().trim();
-        const like = `%${search}%`;
+        // Cloudflare D1 caps LIKE patterns at 50 bytes.
+        let safeSearch = search;
+        const enc = new TextEncoder();
+        while (safeSearch.length > 1 && enc.encode(`%${safeSearch}%`).length > 48) {
+          safeSearch = safeSearch.slice(0, -1);
+        }
+        const like = `%${safeSearch}%`;
         const extraOr = [];
         const extraParams = [];
 
@@ -2062,11 +1947,12 @@ export async function onRequest(context) {
         .prepare("SELECT id, msg_id, topic_id, filename, mime_type, file_size, taken_at, bot_file_id FROM items WHERE id = ?")
         .bind(itemId)
         .first();
-      if (!item) return errorJson("Файл не найден", 404);
+      const reqLang = getReqLang(request);
+      if (!item) return errorJson(ct(reqLang, "fileNotFound"), 404);
       const tgUrl = buildTelegramMessageUrl(env.CHAT_ID, item.topic_id, item.msg_id);
       if (Number(item.file_size || 0) > MAX_BOT_DOWNLOAD_BYTES) {
         return json({
-          detail: "Файл больше 20 МБ — лимит скачивания Telegram Bot API. Откройте оригинал напрямую в Telegram.",
+          detail: ct(reqLang, "over20mb"),
           telegram_url: tgUrl,
           too_big: true,
         }, 400);
@@ -2076,7 +1962,7 @@ export async function onRequest(context) {
       }
       if (!item.bot_file_id) {
         return json({
-          detail: "Не удалось получить файл через бота — откройте оригинал напрямую в Telegram.",
+          detail: ct(reqLang, "botGetFail"),
           telegram_url: tgUrl,
           too_big: true,
         }, 400);
@@ -2089,7 +1975,7 @@ export async function onRequest(context) {
         const msg = String(e.message || e);
         if (msg.toLowerCase().includes("too big")) {
           return json({
-            detail: "Файл больше 20 МБ — лимит скачивания Telegram Bot API. Откройте оригинал напрямую в Telegram.",
+            detail: ct(reqLang, "over20mb"),
             telegram_url: tgUrl,
             too_big: true,
           }, 400);
@@ -2098,12 +1984,16 @@ export async function onRequest(context) {
       }
 
       const headers = new Headers();
-      const contentType = item.mime_type || tgResp.headers.get("Content-Type") || "application/octet-stream";
+      let contentType = String(item.mime_type || tgResp.headers.get("Content-Type") || "application/octet-stream").toLowerCase();
+      const forceAttach = contentType.includes("html") || contentType.includes("svg") || contentType.includes("xml");
+      if (forceAttach) contentType = "application/octet-stream";
       headers.set("Content-Type", contentType);
-      if (action === "stream" && !tgResp.headers.get("Content-Range") && contentType.startsWith("image/")) {
+      headers.set("X-Content-Type-Options", "nosniff");
+      headers.set("X-Robots-Tag", "noindex, nofollow");
+      if (action === "stream" && !forceAttach && !tgResp.headers.get("Content-Range") && contentType.startsWith("image/")) {
         headers.set("Cache-Control", "private, max-age=86400");
       }
-      if (action === "download") {
+      if (action === "download" || forceAttach) {
         headers.set("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(item.filename)}`);
         const { httpDate } = parseTakenAtZipParts(item.taken_at);
         if (httpDate) headers.set("Last-Modified", httpDate);
@@ -2119,8 +2009,8 @@ export async function onRequest(context) {
     const favMatch = path.match(/^\/items\/(\d+)\/favorite$/);
     if (method === "POST" && favMatch) {
       const itemId = Number(favMatch[1]);
-      const row = await env.DB.prepare("SELECT is_favorite FROM items WHERE id = ?").bind(itemId).first();
-      if (!row) return errorJson("Файл не найден", 404);
+      const row = await env.DB.prepare("SELECT is_favorite FROM items WHERE id = ? AND deleted_at IS NULL").bind(itemId).first();
+      if (!row) return errorJson(ct(getReqLang(request), "fileNotFound"), 404);
       const newVal = row.is_favorite ? 0 : 1;
       await env.DB.prepare("UPDATE items SET is_favorite = ? WHERE id = ?").bind(newVal, itemId).run();
       await invalidateCache(env.DB, ["stats"]);
@@ -2132,7 +2022,8 @@ export async function onRequest(context) {
       const itemId = Number(tagsMatch[1]);
       const body = await request.json().catch(() => ({}));
       const cleaned = sanitizeTags(body.tags);
-      await env.DB.prepare("UPDATE items SET tags = ? WHERE id = ?").bind(cleaned, itemId).run();
+      const res = await env.DB.prepare("UPDATE items SET tags = ? WHERE id = ? AND deleted_at IS NULL").bind(cleaned, itemId).run();
+      if (!res?.meta?.changes) return errorJson(ct(getReqLang(request), "fileNotFound"), 404);
       return json({ ok: true, tags: cleaned });
     }
 
@@ -2524,7 +2415,7 @@ export async function onRequest(context) {
         const tgFd = new FormData();
         tgFd.append("chat_id", String(env.CHAT_ID));
         tgFd.append("caption", caption.slice(0, 1020));
-        if (topicId > 0) tgFd.append("message_thread_id", String(topicId));
+        if (topicId > 1) tgFd.append("message_thread_id", String(topicId));
         tgFd.append("document", f, filename);
         if (thumbBlob && typeof thumbBlob !== "string") {
           tgFd.append("thumbnail", thumbBlob, "thumb.jpg");
@@ -2585,14 +2476,15 @@ export async function onRequest(context) {
       const paired = await pairLivePhotos(env.DB);
       const cleaned = await cleanupEmptyMonthTopics(env);
       await invalidateCache(env.DB);
-      return json({ ok: true, paired, cleaned });
+      return json({ ok: true, paired, cleaned, message: ct(getReqLang(request), "syncDone") });
     }
 
-    return errorJson("Метод не поддерживается в облачном режиме", 404);
+    return errorJson(ct(getReqLang(request), "unsupportedMethod"), 404);
   } catch (e) {
-    const raw = String(e?.message || e || "Внутренняя ошибка сервера");
-    if (raw.includes("daily row read limit") || raw.includes("7500")) {
-      return errorJson("Достигнут суточный лимит чтений бесплатной базы Cloudflare D1. Доступ автоматически восстановится в 02:00 ночи (00:00 UTC).", 429);
+    const raw = String(e?.message || e || "Internal server error");
+    const low = raw.toLowerCase();
+    if (low.includes("daily row read limit") || low.includes("daily row write limit") || low.includes("7500")) {
+      return errorJson(ct(getReqLang(request), "quotaDaily"), 429, { quota_exceeded: true });
     }
     return errorJson(raw, 500);
   }

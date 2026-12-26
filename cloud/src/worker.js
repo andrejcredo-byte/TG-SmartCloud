@@ -7,9 +7,10 @@
 
 import { onRequest as handleApi, isAuthorized, isSameOriginMutation } from "./api.js";
 
-const SCHEMA_VERSION = "2";
+const SCHEMA_VERSION = "3";
 const CORS_HEADERS_NONE = {};
 const SECRETS_CACHE_TTL_MS = 30_000;
+const MAX_CLOUD_THUMB_BYTES = 64 * 1024;
 
 const _schemaReady = new WeakMap(); // best-effort per-isolate cache keyed by DB object (never blocks re-check across tests)
 let _cachedSecrets = null;
@@ -74,6 +75,8 @@ function isStorageFullError(err) {
     s.includes("sqlite_full") ||
     s.includes("storage limit") ||
     s.includes("maximum database size") ||
+    s.includes("maximum db size") ||
+    s.includes("exceeded maximum") ||
     s.includes("size limit")
   );
 }
@@ -94,11 +97,6 @@ export async function ensureCloudSchema(env) {
   try {
     const row = await env.DB.prepare("SELECT v FROM cache_kv WHERE k = 'schema_version' LIMIT 1").first();
     if (row && String(row.v) === SCHEMA_VERSION) {
-      if (env.THUMBS_DB) {
-        await env.THUMBS_DB.prepare(
-          "CREATE TABLE IF NOT EXISTS thumbs (id INTEGER PRIMARY KEY, data BLOB NOT NULL)"
-        ).run();
-      }
       _schemaReady.set(env.DB, SCHEMA_VERSION);
       return;
     }
@@ -204,6 +202,9 @@ export async function ensureCloudSchema(env) {
     "CREATE INDEX IF NOT EXISTS idx_items_memories ON items(deleted_at, is_live_video, is_screenshot, month_day, taken_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_items_gps ON items(deleted_at, is_live_video, taken_at DESC) WHERE gps_lat IS NOT NULL AND gps_lon IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_items_sha256 ON items(sha256)",
+    "CREATE INDEX IF NOT EXISTS idx_items_file_size ON items(filename, file_size)",
+    "CREATE INDEX IF NOT EXISTS idx_items_live_video ON items(live_video_id)",
+    "CREATE INDEX IF NOT EXISTS idx_items_thumb_path ON items(thumb_path)",
     "CREATE INDEX IF NOT EXISTS idx_album_items_album ON album_items(album_id, item_id)",
     "CREATE INDEX IF NOT EXISTS idx_auth_logs_created ON auth_logs(created_at DESC)",
     `INSERT INTO cache_kv (k, v, updated_at) VALUES ('schema_version', '${SCHEMA_VERSION}', ${Math.floor(Date.now() / 1000)})
@@ -269,8 +270,8 @@ export async function getRuntimeEnv(env) {
   };
 }
 
-async function shortTokenKey(origin, botToken) {
-  const data = new TextEncoder().encode(`${origin}|${botToken}`);
+async function shortTokenKey(origin, botToken, secretToken = "") {
+  const data = new TextEncoder().encode(`${origin}|${botToken}|${secretToken}`);
   const buf = await crypto.subtle.digest("SHA-256", data);
   const hex = [...new Uint8Array(buf)].slice(0, 6).map((b) => b.toString(16).padStart(2, "0")).join("");
   return `${origin}#${hex}`;
@@ -282,7 +283,7 @@ async function ensureTelegramWebhook(env, origin, force = false, verifyLive = fa
   if (!botToken || !secretToken || !origin.startsWith("https://")) {
     return { ok: false, skipped: true };
   }
-  const cacheKey = await shortTokenKey(origin, botToken);
+  const cacheKey = await shortTokenKey(origin, botToken, secretToken);
   const expectedUrl = `${origin}/api/tg-webhook`;
   if (!force && !verifyLive && _cachedWebhookKey === cacheKey) {
     return { ok: true, cached: true };
@@ -333,7 +334,7 @@ async function ensureTelegramWebhook(env, origin, force = false, verifyLive = fa
 
 async function invalidateAllCaches(db) {
   await db.prepare(
-    `DELETE FROM cache_kv WHERE k != 'schema_version' AND k != 'min_session_iat' AND k != 'tg_wrong_alert_rl'`
+    `DELETE FROM cache_kv WHERE k != 'schema_version' AND k != 'min_session_iat' AND k != 'tg_wrong_alert_rl' AND k != 'ui_lang'`
   ).run();
 }
 
@@ -383,7 +384,7 @@ async function handleSyncRoute(request, env, path, method) {
       const stmts = [];
       for (const t of topics) {
         const topicId = Number(t.topic_id);
-        if (!Number.isFinite(topicId)) continue;
+        if (!Number.isFinite(topicId) || topicId <= 0) continue;
         stmts.push(
           env.DB.prepare(
             `INSERT INTO topics (topic_id, title, kind, year, month, created_at)
@@ -433,7 +434,7 @@ async function handleSyncRoute(request, env, path, method) {
       for (const it of validItems) {
         const msgId = Number(it.msg_id);
         const takenAt = String(it.taken_at || "");
-        const monthDay = takenAt.length >= 10 ? takenAt.slice(5, 10) : null;
+        const monthDay = /^\d{4}-\d{2}-\d{2}/.test(takenAt) ? takenAt.slice(5, 10) : null;
         stmts.push(
           env.DB.prepare(
             `INSERT INTO items (
@@ -503,21 +504,25 @@ async function handleSyncRoute(request, env, path, method) {
       const res = await env.DB.batch(stmts);
       const rowsWritten = res.reduce((s, r) => s + Number(r?.meta?.rows_written || 0), 0);
 
-      // Resolve authoritative cloud IDs by msg_id for thumbnails & live_video_msg_id linking.
+      // Resolve authoritative cloud IDs by msg_id (chunked <=80 for D1's 100 bound-param limit).
       const msgToCloudId = new Map();
-      const ph = msgIds.map(() => "?").join(",");
-      const idRows = await env.DB.prepare(`SELECT id, msg_id FROM items WHERE msg_id IN (${ph})`).bind(...msgIds).all();
-      for (const r of idRows?.results || []) {
-        msgToCloudId.set(Number(r.msg_id), Number(r.id));
+      for (let i = 0; i < msgIds.length; i += 80) {
+        const slice = msgIds.slice(i, i + 80);
+        const ph = slice.map(() => "?").join(",");
+        const idRows = await env.DB.prepare(`SELECT id, msg_id FROM items WHERE msg_id IN (${ph})`).bind(...slice).all();
+        for (const r of idRows?.results || []) {
+          msgToCloudId.set(Number(r.msg_id), Number(r.id));
+        }
       }
 
       const idMap = {};
       const followStmts = [];
       const liveMsgIds = [...new Set(validItems.map((it) => Number(it.live_video_msg_id || 0)).filter((v) => v > 0))];
       const liveMsgToCloudId = new Map();
-      if (liveMsgIds.length) {
-        const lph = liveMsgIds.map(() => "?").join(",");
-        const lRows = await env.DB.prepare(`SELECT id, msg_id FROM items WHERE msg_id IN (${lph})`).bind(...liveMsgIds).all();
+      for (let i = 0; i < liveMsgIds.length; i += 80) {
+        const slice = liveMsgIds.slice(i, i + 80);
+        const lph = slice.map(() => "?").join(",");
+        const lRows = await env.DB.prepare(`SELECT id, msg_id FROM items WHERE msg_id IN (${lph})`).bind(...slice).all();
         for (const r of lRows?.results || []) {
           liveMsgToCloudId.set(Number(r.msg_id), Number(r.id));
         }
@@ -555,20 +560,31 @@ async function handleSyncRoute(request, env, path, method) {
         .map((v) => Number(v))
         .filter((v) => Number.isFinite(v) && v > 0);
       if (!msgIds.length) return json({ ok: true, deleted: 0 });
-      const ph = msgIds.map(() => "?").join(",");
-      const rows = await env.DB.prepare(`SELECT id FROM items WHERE msg_id IN (${ph})`).bind(...msgIds).all();
-      const cloudIds = (rows?.results || []).map((r) => Number(r.id)).filter((v) => Number.isFinite(v) && v > 0);
-      if (!cloudIds.length) return json({ ok: true, deleted: 0 });
-      const cph = cloudIds.map(() => "?").join(",");
-      await env.DB.batch([
-        env.DB.prepare(`DELETE FROM album_items WHERE item_id IN (${cph})`).bind(...cloudIds),
-        env.DB.prepare(`DELETE FROM similar_ignored WHERE item_id IN (${cph})`).bind(...cloudIds),
-        env.DB.prepare(`UPDATE items SET live_video_id = NULL WHERE live_video_id IN (${cph})`).bind(...cloudIds),
-        env.DB.prepare(`DELETE FROM items WHERE id IN (${cph})`).bind(...cloudIds),
-      ]);
-      if (env.THUMBS_DB) {
-        await env.THUMBS_DB.prepare(`DELETE FROM thumbs WHERE id IN (${cph})`).bind(...cloudIds).run().catch(() => {});
+      const cloudIds = [];
+      for (let i = 0; i < msgIds.length; i += 80) {
+        const slice = msgIds.slice(i, i + 80);
+        const ph = slice.map(() => "?").join(",");
+        const rows = await env.DB.prepare(`SELECT id FROM items WHERE msg_id IN (${ph})`).bind(...slice).all();
+        for (const r of rows?.results || []) {
+          const cid = Number(r.id);
+          if (Number.isFinite(cid) && cid > 0) cloudIds.push(cid);
+        }
       }
+      if (!cloudIds.length) return json({ ok: true, deleted: 0 });
+      for (let i = 0; i < cloudIds.length; i += 80) {
+        const slice = cloudIds.slice(i, i + 80);
+        const cph = slice.map(() => "?").join(",");
+        await env.DB.batch([
+          env.DB.prepare(`DELETE FROM album_items WHERE item_id IN (${cph})`).bind(...slice),
+          env.DB.prepare(`DELETE FROM similar_ignored WHERE item_id IN (${cph})`).bind(...slice),
+          env.DB.prepare(`UPDATE items SET live_video_id = NULL WHERE live_video_id IN (${cph})`).bind(...slice),
+          env.DB.prepare(`DELETE FROM items WHERE id IN (${cph})`).bind(...slice),
+        ]);
+        if (env.THUMBS_DB) {
+          await env.THUMBS_DB.prepare(`DELETE FROM thumbs WHERE id IN (${cph})`).bind(...slice).run().catch(() => {});
+        }
+      }
+      await invalidateAllCaches(env.DB);
       return json({ ok: true, deleted: cloudIds.length });
     }
 
@@ -608,10 +624,10 @@ async function handleSyncRoute(request, env, path, method) {
       for (const ai of albumItems) {
         const albumId = ai.album_name && albumNameToId.has(String(ai.album_name))
           ? albumNameToId.get(String(ai.album_name))
-          : Number(ai.album_id);
+          : 0;
         const itemId = ai.item_msg_id && msgToCloudItemId.has(Number(ai.item_msg_id))
           ? msgToCloudItemId.get(Number(ai.item_msg_id))
-          : Number(ai.item_id);
+          : 0;
         if (!Number.isFinite(albumId) || albumId <= 0 || !Number.isFinite(itemId) || itemId <= 0) continue;
         linkStmts.push(
           env.DB.prepare(
@@ -633,15 +649,30 @@ async function handleSyncRoute(request, env, path, method) {
       const body = await request.json().catch(() => ({}));
       const thumbs = Array.isArray(body.thumbs) ? body.thumbs : [];
       if (!thumbs.length) return json({ ok: true, synced: 0, max_id: 0 });
+      // Prefer msg_id lookup so resumed syncs never write thumbnails onto colliding autoincrement IDs.
+      const thumbMsgIds = [...new Set(thumbs.map((th) => Number(th.msg_id || 0)).filter((v) => Number.isFinite(v) && v > 0))];
+      const msgToCloudId = new Map();
+      for (let i = 0; i < thumbMsgIds.length; i += 80) {
+        const slice = thumbMsgIds.slice(i, i + 80);
+        const ph = slice.map(() => "?").join(",");
+        const idRows = await env.DB.prepare(`SELECT id, msg_id FROM items WHERE msg_id IN (${ph})`).bind(...slice).all();
+        for (const r of idRows?.results || []) msgToCloudId.set(Number(r.msg_id), Number(r.id));
+      }
       const stmts = [];
       let maxId = 0;
       for (const th of thumbs) {
-        const id = Number(th.id);
-        if (!Number.isFinite(id) || id <= 0 || !th.data_b64) continue;
+        if (!th.data_b64) continue;
+        const msgId = Number(th.msg_id || 0);
+        const id = msgId > 0
+          ? Number(msgToCloudId.get(msgId) || 0)
+          : Number(th.id || 0);
+        if (!Number.isFinite(id) || id <= 0) continue;
+        const bytes = base64ToBytes(th.data_b64);
+        if (!bytes.length || bytes.length > MAX_CLOUD_THUMB_BYTES) continue;
         if (id > maxId) maxId = id;
         stmts.push(
           env.THUMBS_DB.prepare("INSERT OR REPLACE INTO thumbs (id, data) VALUES (?, ?)")
-            .bind(id, base64ToBytes(th.data_b64))
+            .bind(id, bytes)
         );
       }
       if (!stmts.length) return json({ ok: true, synced: 0, max_id: 0 });
@@ -652,11 +683,18 @@ async function handleSyncRoute(request, env, path, method) {
 
     if (method === "POST" && path === "/sync/finalize") {
       // Refresh denormalized is_live_video flags and invalidate cached views
-      await env.DB.prepare(
-        `UPDATE items SET is_live_video = 1
-         WHERE is_live_video = 0
-           AND id IN (SELECT live_video_id FROM items WHERE live_video_id IS NOT NULL)`
-      ).run();
+      await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE items SET is_live_video = 1
+           WHERE is_live_video = 0
+             AND id IN (SELECT live_video_id FROM items WHERE live_video_id IS NOT NULL)`
+        ),
+        env.DB.prepare(
+          `UPDATE items SET is_live_video = 0
+           WHERE is_live_video = 1
+             AND id NOT IN (SELECT live_video_id FROM items WHERE live_video_id IS NOT NULL)`
+        ),
+      ]);
       await invalidateAllCaches(env.DB);
       return json({ ok: true });
     }
@@ -673,7 +711,7 @@ async function handleSyncRoute(request, env, path, method) {
   }
 }
 
-async function handleCloudAdminRoute(request, env, url, path, method) {
+async function handleCloudAdminRoute(request, env, rawEnvRef, url, path, method) {
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !isSameOriginMutation(request, url)) {
     return errorJson("Forbidden", 403);
   }
@@ -707,6 +745,9 @@ async function handleCloudAdminRoute(request, env, url, path, method) {
     });
   }
   if (method === "POST" && path === "/cloud/regenerate-sync-token") {
+    if (String(rawEnvRef?.SYNC_TOKEN || "").trim()) {
+      return errorJson("SYNC_TOKEN is pinned in Cloudflare Worker Secrets — edit or delete it in Cloudflare dashboard.", 409);
+    }
     const newToken = randomHex(18);
     await env.DB.prepare(
       `INSERT INTO app_config (k, v, updated_at) VALUES ('sync_token', ?, ?)
@@ -731,11 +772,14 @@ export default {
     const pathname = url.pathname;
 
     if (pathname.startsWith("/api/")) {
+      const path = pathname.replace(/^\/api/, "") || "/";
+      const method = request.method.toUpperCase();
+      if (method === "GET" && path === "/ping") {
+        return json({ ok: true, app: "TG SmartCloud", cloud_mode: true });
+      }
       try {
         await ensureCloudSchema(env);
         const runtimeEnv = await getRuntimeEnv(env);
-        const path = pathname.replace(/^\/api/, "") || "/";
-        const method = request.method.toUpperCase();
 
         // Resumable HTTPS sync endpoints (authenticated by X-Sync-Token, not cookie)
         if (path.startsWith("/sync/")) {
@@ -744,7 +788,7 @@ export default {
 
         // Cloud owner admin endpoints (behind cookie auth + same-origin guard)
         if (path.startsWith("/cloud/")) {
-          const res = await handleCloudAdminRoute(request, runtimeEnv, url, path, method);
+          const res = await handleCloudAdminRoute(request, runtimeEnv, env, url, path, method);
           if (res) return res;
         }
 
@@ -764,20 +808,17 @@ export default {
         return await handleApi({ request, env: runtimeEnv, ctx });
       } catch (e) {
         if (isQuotaError(e)) {
+          const isEn = String(request.headers.get("X-Lang") || "").toLowerCase() === "en";
           return errorJson(
-            "Достигнут суточный лимит бесплатной базы Cloudflare D1. Доступ автоматически восстановится в 00:00 UTC.",
+            isEn
+              ? "Cloudflare D1 free daily limit reached. Access resets automatically at 00:00 UTC."
+              : "Достигнут суточный лимит бесплатной базы Cloudflare D1. Доступ автоматически восстановится в 00:00 UTC.",
             429,
             { quota_exceeded: true }
           );
         }
         return errorJson(String(e?.message || e || "Internal error"), 500);
       }
-    }
-
-    if (pathname.startsWith("/static/")) {
-      const assetUrl = new URL(request.url);
-      assetUrl.pathname = pathname.replace(/^\/static/, "") || "/";
-      return env.ASSETS.fetch(new Request(assetUrl.toString(), request));
     }
 
     return env.ASSETS.fetch(request);

@@ -147,6 +147,70 @@ button, input { font-family: inherit; }
 .glass-select:focus { border-color: rgba(10, 132, 255, 0.75); box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.2); }
 .glass-select option { background: #141822; color: #f5f7fb; }
 
+/* Base dark glass input (used across Cloudflare 24/7 wizard & info card) */
+.input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 13.5px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.input:focus { border-color: rgba(10, 132, 255, 0.75); box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.2); }
+.input::placeholder { color: rgba(255, 255, 255, 0.38); }
+
+/* Cloud phone input group */
+.phone-input-group {
+  display: flex;
+  align-items: center;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 0 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.phone-input-group:focus-within {
+  border-color: rgba(10, 132, 255, 0.75);
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.2);
+}
+.phone-plus {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  user-select: none;
+  margin-right: 2px;
+}
+.field .phone-input-group input {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 12px 4px;
+  border-radius: 0;
+}
+.field .phone-input-group input:focus {
+  border-color: transparent;
+  box-shadow: none;
+}
+.field .phone-dial-input {
+  width: 54px;
+  flex-shrink: 0;
+  font-weight: 600;
+}
+.phone-sep {
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 0 10px 0 6px;
+  flex-shrink: 0;
+}
+.field .phone-local-input {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Liquid Glass Buttons */
 .btn {
   display: inline-flex;

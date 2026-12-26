@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -11,11 +11,11 @@
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
   <link rel="manifest" href="/manifest.json?v=36" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=36" />
-  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png?v=36" />
-  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png?v=36" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=36" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=36" />
   <title>TG SmartCloud</title>
-  <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css?v=194" />
-  <link rel="stylesheet" href="/static/styles.css?v=60" />
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=194" />
+  <link rel="stylesheet" href="/styles.css?v=61" />
 </head>
 <body>
   <!-- AUTH SCREEN (Telegram Bot API only) -->
@@ -23,7 +23,7 @@
     <div class="auth-card">
       <div class="auth-header-row">
         <div class="auth-logo">
-          <img src="/static/icon-192.png?v=36" alt="TG SmartCloud" />
+          <img src="/icon-192.png?v=36" alt="TG SmartCloud" />
           <div>
             <h1>TG SmartCloud</h1>
             <div class="brand-meta" data-i18n="auth.subtitle">Личная галерея в Telegram</div>
@@ -36,6 +36,41 @@
       </div>
 
       <div id="authError" class="error-box hidden"></div>
+
+      <div id="authCloudPane" class="hidden">
+        <div id="authCloudForm">
+          <p class="auth-sub" style="margin-bottom:14px;" data-i18n="cloud.authSub">
+            Укажите ваш номер телефона, привязанный к Telegram. На него придёт запрос на подтверждение входа.
+          </p>
+          <div class="field">
+            <label for="cloudCountrySelect" data-i18n="cloud.country">Страна</label>
+            <select id="cloudCountrySelect" class="glass-select"></select>
+          </div>
+          <div class="field">
+            <label for="cloudPhoneInput" data-i18n="cloud.phone">Номер телефона</label>
+            <div class="phone-input-group">
+              <span class="phone-plus">+</span>
+              <input id="cloudDialInput" class="phone-dial-input" type="tel" inputmode="numeric" maxlength="5" placeholder="Код" data-i18n-placeholder="cloud.codePh" />
+              <span class="phone-sep" aria-hidden="true"></span>
+              <input id="cloudPhoneInput" class="phone-local-input" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="Номер телефона" data-i18n-placeholder="cloud.phonePh" />
+            </div>
+          </div>
+          <button id="cloudLoginBtn" class="btn btn-primary btn-full">
+            <svg class="sf-icon" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+            <span data-i18n="cloud.continueBtn">Продолжить</span>
+          </button>
+        </div>
+        <div id="authTgWaitBox" class="hidden" style="text-align:center;padding:8px 0;">
+          <div style="width:48px;height:48px;margin:0 auto 12px;border-radius:14px;background:rgba(10,132,255,0.16);border:1px solid rgba(90,200,250,0.35);display:flex;align-items:center;justify-content:center;">
+            <svg class="sf-icon" style="width:24px;height:24px;color:#5ac8fa;" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+          </div>
+          <div style="font-size:16px;font-weight:600;margin-bottom:6px;" data-i18n="cloud.waitTitle">Подтвердите вход в Telegram</div>
+          <p id="authTgWaitText" class="auth-sub" style="margin-bottom:14px;" data-i18n-html="cloud.waitDesc">
+            Бот отправил вам запрос в личные сообщения. Нажмите <b>«Разрешить вход»</b>.
+          </p>
+          <button id="authTgCancelBtn" class="btn btn-full" data-i18n="cloud.cancelBtn">Отмена</button>
+        </div>
+      </div>
 
       <div id="authBotPane">
         <div class="auth-steps-box">
@@ -86,7 +121,7 @@
     <aside class="sidebar">
       <div class="sidebar-scroll">
       <div class="brand">
-        <img src="/static/icon-192.png?v=36" alt="TG SmartCloud" />
+        <img src="/icon-192.png?v=36" alt="TG SmartCloud" />
         <div>
           <div class="brand-title">TG SmartCloud</div>
           <div id="userBadge" class="brand-meta" data-i18n="auth.connected">Подключено</div>
@@ -120,7 +155,6 @@
         </button>
         <button class="nav-item" data-view="similar">
           <span class="nav-item-left"><svg class="sf-icon" viewBox="0 0 24 24"><rect x="4" y="4" width="11" height="11" rx="2.5"/><rect x="9" y="9" width="11" height="11" rx="2.5"/></svg><span data-i18n="nav.similar">Похожие</span></span>
-          <span class="nav-badge">AI</span>
         </button>
         <button class="nav-item" data-view="trash">
           <span class="nav-item-left"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg><span data-i18n="nav.trash">Недавно удалённые</span></span>
@@ -251,9 +285,17 @@
           <span data-i18n="mobile.backupCache">Бэкап и кэш</span>
           <svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
         </button>
+        <button id="menuQrBtn" class="more-menu-item">
+          <span data-i18n="mobile.phoneBtn">Телефон / Код подключения</span>
+          <svg class="sf-icon" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 5.5h4"/></svg>
+        </button>
         <button id="menuRefreshBtn" class="more-menu-item">
           <span data-i18n="mobile.refresh">Обновить медиатеку</span>
           <svg class="sf-icon" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3.5v4h-4M5.5 20.5v-4h4"/></svg>
+        </button>
+        <button id="menuLogoutBtn" class="more-menu-item hidden" style="color:#ff8a80;">
+          <span data-i18n="nav.signOut">Выйти</span>
+          <svg class="sf-icon" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
         </button>
         <div class="more-menu-sep"></div>
         <a class="more-menu-item" href="https://t.me/gdeandrey" target="_blank" rel="noopener noreferrer">
@@ -429,7 +471,7 @@
               <span class="inbox-queue-pill"><span data-i18n="upload.inboxQueue">В очереди:</span> <b id="inboxCountText">0</b></span>
             </div>
             <div id="inboxPathText" class="inbox-path" style="margin-bottom:6px;">inbox/</div>
-            <div style="font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:10px;" data-i18n-html="upload.inboxHint">После загрузки файлы переносятся в <code>uploaded/</code>, а &gt;49 МБ — в <code>heavy_files/</code>.</div>
+            <div style="font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:10px;" data-i18n-html="upload.inboxHint">После загрузки файлы переносятся в <code>uploaded/</code>, а &gt;50 МБ — в <code>heavy_files/</code>.</div>
             <div class="upload-card-actions">
               <button id="startInboxBtn" class="btn" style="flex:1;font-size:13px;" data-i18n="upload.inboxStartBtn">Загрузить всё из inbox/</button>
               <button id="openInboxFolderBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.inboxOpenBtn" data-i18n-title="upload.inboxOpenTitle" title="Открыть папку inbox/ на компьютере">Открыть inbox/</button>
@@ -463,7 +505,7 @@
             <svg class="sf-icon" style="width:30px;height:30px;color:#5ac8fa;margin-bottom:8px;" viewBox="0 0 24 24"><path d="M12 16V5"/><path d="m7.5 9.5 4.5-4.5 4.5 4.5"/><path d="M5 19h14"/></svg>
             <div id="dropzoneTitle" style="font-size:15px;font-weight:600;margin-bottom:4px;" data-i18n="upload.phoneDropTitle">Выбрать фото и видео с телефона</div>
             <div id="dropzoneSub" style="font-size:12.5px;color:var(--muted);line-height:1.4;" data-i18n="upload.phoneDropSub">Оригиналы без сжатия (HEIC, RAW, JPG, PNG, MOV, MP4). Не блокируйте экран телефона во время отправки.</div>
-            <input id="filePicker" type="file" multiple accept="image/*,video/*,.heic,.heif,.dng,.mov,.mp4" class="hidden" />
+            <input id="filePicker" type="file" multiple accept="image/*,video/*,.heic,.heif,.dng,.arw,.cr2,.cr3,.nef,.orf,.rw2,.pef,.srw,.raf,.raw,.mov,.mp4,.m4v,.avi,.mkv,.wmv,.mpg,.mpeg,.mts,.m2ts,.flv,.vob,.asf,.ogv,.3gp,.webm" class="hidden" />
           </div>
           <div id="directUploadStatus" style="margin-top:8px;font-size:13px;color:#5ac8fa;"></div>
         </div>
@@ -541,7 +583,7 @@
             <label for="cfBotTokenVal">BOT_TOKEN</label>
             <div class="cf-input-group">
               <input id="cfBotTokenVal" class="input" type="password" readonly />
-              <button id="cfToggleBotTokenBtn" class="btn" type="button" title="Show/Hide" style="padding:0 10px;">👁</button>
+              <button id="cfToggleBotTokenBtn" class="btn" type="button" data-i18n-title="cf.toggleTokenTitle" title="Показать / скрыть" style="padding:0 10px;">👁</button>
               <button id="cfCopyBotTokenBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
             </div>
           </div>
@@ -595,6 +637,38 @@
             <div class="zip-progress-track"><div id="cfSyncFill" class="zip-progress-fill" style="width:0%;"></div></div>
           </div>
           <div id="cfSyncMeta" class="cf-note"></div>
+        </div>
+      </div>
+      <div id="qrCloudInfoPane" class="hidden cf-pane">
+        <div id="cloudSyncCard" class="cf-step hidden" style="margin-top:4px;">
+          <div class="cf-step-title" data-i18n="cloud.syncTitle">Подключение программы на ПК</div>
+          <div class="cf-step-hint" data-i18n="cloud.syncDesc">Вставьте адрес сайта и код подключения в локальной программе (Телефон → Cloudflare 24/7), чтобы отправить список и сжатые превью.</div>
+          <div class="cf-copy-row">
+            <label for="cloudSiteUrlInput" data-i18n="cloud.siteUrlLabel">Адрес сайта</label>
+            <div class="cf-input-group">
+              <input id="cloudSiteUrlInput" class="input" type="text" readonly />
+              <button id="copyCloudUrlBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
+            </div>
+          </div>
+          <div class="cf-copy-row">
+            <label for="cloudSyncTokenInput" data-i18n="cloud.syncTokenLabel">Код подключения</label>
+            <div class="cf-input-group">
+              <input id="cloudSyncTokenInput" class="input" type="text" readonly />
+              <button id="copyCloudTokenBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap;">
+            <span id="cloudWebhookStatus" class="cf-note" style="margin-top:0;"></span>
+            <div style="display:flex;gap:6px;">
+              <button id="fixCloudWebhookBtn" class="btn" type="button" style="font-size:11.5px;padding:5px 9px;" data-i18n="cloud.fixWebhookBtn">Проверить бота</button>
+              <button id="regenCloudTokenBtn" class="btn" type="button" style="font-size:11.5px;padding:5px 9px;" data-i18n="cloud.regenTokenBtn">Новый код</button>
+            </div>
+          </div>
+        </div>
+        <div class="qr-hints-box" data-i18n-html="qr.hintsCloud">
+          <div><b>iPhone (Safari):</b> «Поделиться → На экран «Домой»» — откроется как полноценное приложение.</div>
+          <div style="margin-top:6px;"><b>Android (Chrome):</b> «Меню → Установить приложение» или «Добавить на гл. экран».</div>
+          <div style="margin-top:6px;"><b>Безопасность:</b> сайт защищён входом по номеру телефона и подтверждением в вашем Telegram-боте — посторонние по ссылке ничего не увидят.</div>
         </div>
       </div>
     </div>
@@ -784,8 +858,10 @@
   <!-- FLOATING TOAST -->
   <div id="appToast" class="app-toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/static/vendor/leaflet/leaflet.js?v=194"></script>
-  <script src="/static/i18n.js?v=64"></script>
-  <script src="/static/app.js?v=72"></script>
+  <script src="/vendor/leaflet/leaflet.js?v=194"></script>
+  <script src="/i18n.js?v=67"></script>
+  <script src="/client-zip.js?v=1"></script>
+  <script src="/cloud-auth.js?v=1"></script>
+  <script src="/app.js?v=76"></script>
 </body>
 </html>

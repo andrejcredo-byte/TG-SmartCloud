@@ -181,9 +181,19 @@ def find_similar_groups_sync(
                 if abs(base_ts - cand_ts) > window_sec:
                     continue
 
-            if base_rgb is None and base.get("thumb_path"):
-                base_rgb = _get_rgb_vec(THUMBS_DIR / base["thumb_path"])
-            cand_rgb = _get_rgb_vec(THUMBS_DIR / cand["thumb_path"]) if cand.get("thumb_path") else None
+            def _safe_thumb(tp: Optional[str]) -> Optional[Path]:
+                if not tp:
+                    return None
+                s = str(tp)
+                safe = Path(s).name
+                return (THUMBS_DIR / safe) if safe and safe == s else None
+
+            if base_rgb is None:
+                bp = _safe_thumb(base.get("thumb_path"))
+                if bp is not None:
+                    base_rgb = _get_rgb_vec(bp)
+            cp = _safe_thumb(cand.get("thumb_path"))
+            cand_rgb = _get_rgb_vec(cp) if cp is not None else None
             rgb_diff = _rgb_mad(base_rgb, cand_rgb)
             if rgb_diff is not None and rgb_diff > max_rgb_mad:
                 continue
