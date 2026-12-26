@@ -1,0 +1,17 @@
+name: "💡 Вопрос или идея / Question or idea"
+description: "Задать вопрос по настройке или предложить улучшение"
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Загляните сначала в [FAQ в README (RU)](https://github.com/andrejcredo-byte/TG-SmartCloud#readme) или [README (EN)](https://github.com/andrejcredo-byte/TG-SmartCloud/blob/main/README.en.md) — возможно, ответ уже там.
+        Если не нашли — смело пишите ниже на русском или английском!
+
+  - type: textarea
+    id: body
+    attributes:
+      label: "Ваш вопрос или идея / Your question or idea"
+      placeholder: "Опишите, что хотите настроить или улучшить..."
+    validations:
+      required: true

@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "📖 Инструкция и FAQ (RU)"
+    url: "https://github.com/andrejcredo-byte/TG-SmartCloud#readme"
+    about: "Быстрый старт, настройка бота, Cloudflare 24/7 и частые вопросы"
+  - name: "📖 Guide & FAQ (EN)"
+    url: "https://github.com/andrejcredo-byte/TG-SmartCloud/blob/main/README.en.md"
+    about: "Quick start, bot setup, Cloudflare 24/7, and FAQ"
+  - name: "✈️ Telegram автора (@gdeandrey)"
+    url: "https://t.me/gdeandrey"
+    about: "Написать напрямую в Telegram"

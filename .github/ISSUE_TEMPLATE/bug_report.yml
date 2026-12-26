@@ -1,0 +1,41 @@
+name: "🐞 Что-то не работает / Bug report"
+description: "Сообщить об ошибке или проблеме с запуском (macOS / Windows / Cloudflare 24/7)"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Опишите проблему своими словами — можно на русском или английском.
+        **Не прикрепляйте сюда ваш `BOT_TOKEN` и `data/config.json`!**
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: "Где возникла проблема / Platform"
+      options:
+        - "macOS (локально / local)"
+        - "Windows (локально / local)"
+        - "Телефон по Wi-Fi / Tailscale"
+        - "Cloudflare 24/7"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: "Версия TG SmartCloud (если знаете) / Version"
+      placeholder: "Например: v1.0.2"
+
+  - type: textarea
+    id: description
+    attributes:
+      label: "Что случилось и что ожидали / What happened"
+      placeholder: "На каком шаге остановилось, какой текст ошибки появился..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: "Скриншот (по желанию) / Screenshot (optional)"
+      description: "Можно просто перетащить картинку прямо сюда"

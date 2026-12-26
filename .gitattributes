@@ -14,9 +14,12 @@
 *.jpg binary
 *.jpeg binary
 *.svg text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
 docs/ export-ignore
 tests/ export-ignore
 scripts/ export-ignore
 cloud/ export-ignore
+.github/ export-ignore
 .gitignore export-ignore
 .gitattributes export-ignore
