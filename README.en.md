@@ -49,7 +49,7 @@
 
 - **Uncompressed originals:** HEIC, JPG, PNG, BMP, TIFF, RAW (DNG/ARW/CR2/CR3/NEF/ORF/RW2/PEF/SRW/RAF/RAW), GIF, WebP, MOV, MP4, M4V, WebM, 3GP, AVI, MKV, WMV, MPG/MPEG, MTS/M2TS, FLV, VOB, ASF, OGV + automatic **iPhone Live Photo** pairing into a single tile.
 - **Auto-organized Telegram folders:** monthly topics (`2025 — December`), dedicated `Screenshots` topic, or **keep your computer folders as matching Albums & Telegram topics** (ideal for old archives like `2014 Turkey`, `2016 Wedding`), plus automatic cleanup of empty folders.
-- **Apple Liquid Glass interface (RU / EN):** two gallery layouts (**By Day | Grid** — continuous iPhone-style feed with a live scroll date), year filter, Favorites, Albums, `#hashtags`, search by filename, date, camera, and tags, with instant `RU | EN` switching on the login screen and inside the app.
+- **Apple Liquid Glass interface (RU / EN):** two gallery layouts (**By Day | Grid** — continuous iPhone-style feed with smooth `1–10×` pinch-to-zoom on mobile and a live scroll date), year filter, Favorites, Albums (manage via long-press on mobile and right-click on desktop), `#hashtags`, search by filename, date, camera, and tags, with instant `RU | EN` switching on the login screen and inside the app.
 - **Smart views:** **On This Day** Stories, **Places** map with smart clustering (no API keys), **Similar / Duplicates** finder (*Duplicates / Bursts / Similar* + screenshot toggle), and a 24-hour **Recently Deleted** Trash.
 - **Phone access over Wi-Fi** via QR code (plus optional **Cloudflare 24/7** below for access anywhere).
 - **2-click launch** with no Docker or complex setup (`Start-Mac.command` on Mac, `Start-Windows.bat` on Windows).

@@ -117,6 +117,14 @@ const state = {
   mapTileErrorNotified: false,
   navBack: [],
   navForward: [],
+  navIndex: 0,
+  lastEdgeNavAt: 0,
+  pendingRestoreScrollY: null,
+  renderedQueryKey: "",
+  gridPinching: false,
+  suppressClickUntil: 0,
+  storyCloseTimer: null,
+  lbCloseTimer: null,
   lastNavDir: "",
   lbImmersive: false,
   pollTimer: null,
@@ -356,13 +364,34 @@ async function api(url, options = {}) {
   return res.json();
 }
 
+const MOBILE_COL_STEPS = [1, 2, 3, 4, 5, 7, 10];
+
+function normalizeMobileCols(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 3;
+  let best = 3;
+  let bestDist = Infinity;
+  for (const step of MOBILE_COL_STEPS) {
+    const d = Math.abs(step - n);
+    if (d < bestDist) { bestDist = d; best = step; }
+  }
+  return best;
+}
+
 function applyGridPrefs() {
+  state.mobileCols = normalizeMobileCols(state.mobileCols);
   document.documentElement.style.setProperty("--mobile-cols", String(state.mobileCols));
   document.documentElement.style.setProperty("--desktop-tile", `${state.desktopTile}px`);
   $("desktopZoomSlider").value = String(state.desktopTile);
   document.querySelectorAll(".cols-segmented button").forEach((b) => {
     b.classList.toggle("active", Number(b.dataset.cols) === state.mobileCols);
   });
+  const wrap = $("galleryWrap");
+  if (wrap) {
+    wrap.classList.toggle("is-dense-grid", state.mobileCols >= 5);
+    wrap.classList.toggle("is-micro-grid", state.mobileCols >= 8);
+    wrap.classList.toggle("is-single-col", state.mobileCols === 1);
+  }
 }
 
 async function switchLanguage(nextLang) {
@@ -438,10 +467,35 @@ async function switchLanguage(nextLang) {
 }
 
 async function init() {
+  if (window.history && "scrollRestoration" in window.history) {
+    try { window.history.scrollRestoration = "manual"; } catch (_) {}
+  }
+  // Global capture-phase guard to swallow ghost clicks after closing Stories / long-press / pinch
+  document.addEventListener("click", (e) => {
+    if (Date.now() < state.suppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  // Stop unwanted whole-page pinch zoom on iOS WebKit (Safari & Chrome); photo pinch in Lightbox & map zoom keep working!
+  const allowNativePinch = (target) => Boolean(target && target.closest("#placesMap, .leaflet-container"));
+  ["gesturestart", "gesturechange", "gestureend"].forEach((evt) => {
+    document.addEventListener(evt, (e) => {
+      if (!allowNativePinch(e.target) && e.cancelable) e.preventDefault();
+    }, { passive: false });
+  });
+  document.addEventListener("touchstart", (e) => {
+    if (e.touches && e.touches.length >= 2 && !allowNativePinch(e.target) && !e.target.closest("#lightboxStage")) {
+      if (e.cancelable) e.preventDefault();
+    }
+  }, { passive: false });
+
   if (window.I18N) window.I18N.applyI18n(document);
   applyGridPrefs();
   bindEvents();
   bindLightboxGestures();
+  bindGridPinchZoom();
   bindInfoSheetSwipe();
   bindTimelineScrubber();
   bindDesktopMarqueeSelect();
@@ -449,6 +503,11 @@ async function init() {
   bindInfiniteScroll();
   bindEdgeSwipeNavigation();
   bindScrollHeaderEffect();
+  if (window.history && window.history.replaceState) {
+    try {
+      window.history.replaceState({ tgNav: true, navIndex: 0, snap: captureNavSnapshot(), scrollY: 0 }, "");
+    } catch (_) {}
+  }
   try {
     await refreshStatus();
   } catch (e) {
@@ -1018,10 +1077,18 @@ function openStoryViewer(groupIdx, slideIdx = 0) {
   renderStorySlide("open");
 }
 
-function closeStoryViewer() {
+function closeStoryViewer(opts = {}) {
+  if (state.storyCloseTimer) {
+    clearTimeout(state.storyCloseTimer);
+    state.storyCloseTimer = null;
+  }
   stopStoryTimer();
+  const wasOpen = state.story.open;
   state.story.open = false;
   state.story.holdPaused = false;
+  if (wasOpen && opts && opts.fromTouch) {
+    state.suppressClickUntil = Math.max(state.suppressClickUntil, Date.now() + 450);
+  }
   const vid = $("storyVideo");
   if (vid) {
     vid.pause();
@@ -1215,9 +1282,9 @@ function renderStorySlide(transition = "") {
   state.story.rafId = requestAnimationFrame(tick);
 }
 
-function nextStorySlide() {
+function nextStorySlide(fromTouch = false) {
   const g = state.memoryGroups[state.story.groupIdx];
-  if (!g) { closeStoryViewer(); return; }
+  if (!g) { closeStoryViewer({ fromTouch }); return; }
   if (state.story.slideIdx + 1 < g.items.length) {
     state.story.slideIdx += 1;
     renderStorySlide("slide-next");
@@ -1226,7 +1293,7 @@ function nextStorySlide() {
     state.story.slideIdx = 0;
     renderStorySlide("group-next");
   } else {
-    closeStoryViewer();
+    closeStoryViewer({ fromTouch });
   }
 }
 
@@ -1244,14 +1311,14 @@ function prevStorySlide() {
   }
 }
 
-function switchStoryGroup(delta) {
+function switchStoryGroup(delta, fromTouch = false) {
   const nextGroup = state.story.groupIdx + delta;
   if (nextGroup < 0) {
     renderStorySlide("slide-prev");
     return;
   }
   if (nextGroup >= state.memoryGroups.length) {
-    closeStoryViewer();
+    closeStoryViewer({ fromTouch });
     return;
   }
   state.story.groupIdx = nextGroup;
@@ -1294,10 +1361,10 @@ function bindStoryGestures() {
     }
   };
 
-  const navigateByTapX = (clientX) => {
+  const navigateByTapX = (clientX, fromTouch = false) => {
     const w = window.innerWidth || card.clientWidth || 1;
     if (clientX < w * 0.34) prevStorySlide();
-    else nextStorySlide();
+    else nextStorySlide(fromTouch);
   };
 
   card.addEventListener("touchstart", (e) => {
@@ -1352,12 +1419,14 @@ function bindStoryGestures() {
     if (swipingDown) {
       swipingDown = false;
       if (dy > 95) {
+        if (e.cancelable) e.preventDefault();
         card.style.transition = "transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease";
         card.style.transform = "translate3d(0, 100%, 0) scale(0.85)";
+        if (state.storyCloseTimer) clearTimeout(state.storyCloseTimer);
         state.storyCloseTimer = setTimeout(() => {
           state.storyCloseTimer = null;
           if (viewer.classList.contains("hidden")) return;
-          closeStoryViewer();
+          closeStoryViewer({ fromTouch: true });
         }, 180);
       } else {
         card.style.transition = "transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), border-radius 0.24s ease";
@@ -1368,23 +1437,28 @@ function bindStoryGestures() {
       return;
     }
 
-    if (wasHold) return;
+    if (wasHold) {
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
 
     // Horizontal swipe switches between year stories (or slides if only 1 year)
     if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-      if (state.memoryGroups.length > 1) switchStoryGroup(dx < 0 ? 1 : -1);
-      else if (dx < 0) nextStorySlide();
+      if (e.cancelable) e.preventDefault();
+      if (state.memoryGroups.length > 1) switchStoryGroup(dx < 0 ? 1 : -1, true);
+      else if (dx < 0) nextStorySlide(true);
       else prevStorySlide();
       return;
     }
 
     // Short tap anywhere (including black area left/right of vertical photo) advances/rewinds
     if (Math.hypot(dx, dy) < 16 && Date.now() - startTime < 350 && t) {
-      navigateByTapX(t.clientX);
+      if (e.cancelable) e.preventDefault();
+      navigateByTapX(t.clientX, true);
     }
   };
 
-  card.addEventListener("touchend", finishTouch, { passive: true });
+  card.addEventListener("touchend", finishTouch, { passive: false });
   card.addEventListener("touchcancel", finishTouch, { passive: true });
 
   // Desktop / mouse click navigation across entire story viewport (no accidental close on black sides)
@@ -1464,6 +1538,128 @@ function showAlbumInfo(album) {
   });
 }
 
+function bindLongPress(el, onTrigger, delayMs = 450) {
+  let timer = null;
+  let startX = 0;
+  let startY = 0;
+  let triggered = false;
+  const cancel = () => {
+    if (timer) { clearTimeout(timer); timer = null; }
+    el.classList.remove("long-pressing");
+  };
+  el.addEventListener("touchstart", (e) => {
+    triggered = false;
+    if (e.touches.length !== 1) { cancel(); return; }
+    const pt = e.touches[0];
+    startX = pt.clientX;
+    startY = pt.clientY;
+    el.classList.add("long-pressing");
+    timer = setTimeout(() => {
+      timer = null;
+      triggered = true;
+      el.classList.remove("long-pressing");
+      state.suppressClickUntil = Math.max(state.suppressClickUntil, Date.now() + 380);
+      if (navigator.vibrate) try { navigator.vibrate(12); } catch (_) {}
+      onTrigger(startX, startY);
+    }, delayMs);
+  }, { passive: true });
+  el.addEventListener("touchmove", (e) => {
+    if (!timer) return;
+    if (e.touches.length !== 1) { cancel(); return; }
+    const pt = e.touches[0];
+    if (Math.hypot(pt.clientX - startX, pt.clientY - startY) > 10) cancel();
+  }, { passive: true });
+  el.addEventListener("touchend", (e) => {
+    if (triggered && e.cancelable) e.preventDefault();
+    cancel();
+  }, { passive: false });
+  el.addEventListener("touchcancel", cancel, { passive: true });
+  el.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (triggered) return;
+    onTrigger(e.clientX, e.clientY);
+  });
+  return () => {
+    if (triggered) {
+      triggered = false;
+      return true;
+    }
+    return false;
+  };
+}
+
+function openAlbumContextMenu(album, clientX, clientY) {
+  const menu = $("contextMenu");
+  if (!menu || !album) return;
+  closeContextMenu();
+  const iconZip = `<svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>`;
+  const iconInfo = `<svg class="sf-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>`;
+  const iconTrash = `<svg class="sf-icon" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>`;
+  menu.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "context-menu-header";
+  head.textContent = album.name;
+  menu.appendChild(head);
+
+  const dlBtn = document.createElement("button");
+  dlBtn.type = "button";
+  dlBtn.className = "context-menu-item";
+  dlBtn.innerHTML = `${iconZip}<span>${escapeHtml(t("ctx.downloadAlbum"))}</span>`;
+  dlBtn.onclick = () => { closeContextMenu(); downloadAlbumById(album); };
+  menu.appendChild(dlBtn);
+
+  const infoBtn = document.createElement("button");
+  infoBtn.type = "button";
+  infoBtn.className = "context-menu-item";
+  infoBtn.innerHTML = `${iconInfo}<span>${escapeHtml(t("ctx.albumInfo"))}</span>`;
+  infoBtn.onclick = () => { closeContextMenu(); showAlbumInfo(album); };
+  menu.appendChild(infoBtn);
+
+  const sep = document.createElement("div");
+  sep.className = "context-menu-sep";
+  menu.appendChild(sep);
+
+  const delBtn = document.createElement("button");
+  delBtn.type = "button";
+  delBtn.className = "context-menu-item danger";
+  delBtn.innerHTML = `${iconTrash}<span>${escapeHtml(t("ctx.deleteAlbum"))}</span>`;
+  delBtn.onclick = async () => {
+    closeContextMenu();
+    const ok = await uiConfirm(t("album.deleteConfirm", { name: album.name }), {
+      title: t("ctx.deleteAlbum"),
+      confirmText: t("ctx.deleteAlbum"),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/albums/${album.id}`, { method: "DELETE" });
+      await loadAlbums();
+      if (state.albumId === album.id) {
+        state.albumId = null;
+        state.pageTitle = t("nav.all");
+        state.inCollectionDetail = false;
+        updateActiveNav();
+        loadCurrentScreen();
+      } else if (state.mobileTab === "collections" && !state.inCollectionDetail && window.innerWidth <= 820) {
+        renderCollections();
+      }
+      showToast(t("album.deleted"), 2500);
+    } catch (err) {
+      showToast(err.message, 4000);
+    }
+  };
+  menu.appendChild(delBtn);
+  menu.classList.remove("hidden");
+  const mw = menu.offsetWidth || 210;
+  const mh = menu.offsetHeight || 150;
+  const bottomSafe = window.innerWidth <= 820 ? 96 : 10;
+  const x = Math.max(8, Math.min(clientX, window.innerWidth - mw - 8));
+  const y = Math.max(8, Math.min(clientY, window.innerHeight - mh - bottomSafe));
+  menu.style.left = `${x}px`;
+  menu.style.top = `${y}px`;
+}
+
 async function loadAlbums() {
   state.albums = await api("/api/albums");
   const nav = $("albumsNav");
@@ -1491,67 +1687,7 @@ async function loadAlbums() {
     btn.oncontextmenu = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const menu = $("contextMenu");
-      if (!menu) return;
-      const iconZip = `<svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>`;
-      const iconInfo = `<svg class="sf-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>`;
-      const iconTrash = `<svg class="sf-icon" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>`;
-      menu.innerHTML = "";
-      const head = document.createElement("div");
-      head.className = "context-menu-header";
-      head.textContent = a.name;
-      menu.appendChild(head);
-
-      const dlBtn = document.createElement("button");
-      dlBtn.type = "button";
-      dlBtn.className = "context-menu-item";
-      dlBtn.innerHTML = `${iconZip}<span>${escapeHtml(t("ctx.downloadAlbum"))}</span>`;
-      dlBtn.onclick = () => { closeContextMenu(); downloadAlbumById(a); };
-      menu.appendChild(dlBtn);
-
-      const infoBtn = document.createElement("button");
-      infoBtn.type = "button";
-      infoBtn.className = "context-menu-item";
-      infoBtn.innerHTML = `${iconInfo}<span>${escapeHtml(t("ctx.albumInfo"))}</span>`;
-      infoBtn.onclick = () => { closeContextMenu(); showAlbumInfo(a); };
-      menu.appendChild(infoBtn);
-
-      const sep = document.createElement("div");
-      sep.className = "context-menu-sep";
-      menu.appendChild(sep);
-
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "context-menu-item danger";
-      delBtn.innerHTML = `${iconTrash}<span>${escapeHtml(t("ctx.deleteAlbum"))}</span>`;
-      delBtn.onclick = async () => {
-        closeContextMenu();
-        const ok = await uiConfirm(t("album.deleteConfirm", { name: a.name }), {
-          title: t("ctx.deleteAlbum"),
-          confirmText: t("ctx.deleteAlbum"),
-          danger: true,
-        });
-        if (!ok) return;
-        try {
-          await api(`/api/albums/${a.id}`, { method: "DELETE" });
-          if (state.albumId === a.id) {
-            state.albumId = null;
-            state.pageTitle = t("nav.all");
-            updateActiveNav();
-            loadCurrentScreen();
-          }
-          await loadAlbums();
-          showToast(t("album.deleted"), 2500);
-        } catch (err) {
-          showToast(err.message, 4000);
-        }
-      };
-      menu.appendChild(delBtn);
-      menu.classList.remove("hidden");
-      const mw = menu.offsetWidth || 200;
-      const mh = menu.offsetHeight || 140;
-      menu.style.left = `${Math.max(8, Math.min(e.clientX, window.innerWidth - mw - 8))}px`;
-      menu.style.top = `${Math.max(8, Math.min(e.clientY, window.innerHeight - mh - 8))}px`;
+      openAlbumContextMenu(a, e.clientX, e.clientY);
     };
     nav.appendChild(btn);
   }
@@ -1618,7 +1754,35 @@ function isSameNavSnapshot(a, b) {
     && a.year === b.year;
 }
 
-function applyNavSnapshot(snap, direction = "tab") {
+function saveCurrentScrollInHistory() {
+  if (!window.history || !window.history.replaceState) return;
+  try {
+    const curState = window.history.state && window.history.state.tgNav
+      ? window.history.state
+      : { tgNav: true, navIndex: state.navIndex, snap: captureNavSnapshot() };
+    window.history.replaceState({ ...curState, scrollY: window.scrollY || 0 }, "");
+  } catch (_) {}
+}
+
+function getCurrentQueryKey() {
+  return [
+    state.mobileTab,
+    state.inCollectionDetail ? "1" : "0",
+    state.view,
+    state.topicId ?? "",
+    state.albumId ?? "",
+    state.year ?? "",
+    state.search.trim(),
+    state.galleryMode || "days",
+  ].join("|");
+}
+
+function closeBatchMoreMenu() {
+  const m = $("batchMoreMenu");
+  if (m) m.classList.add("hidden");
+}
+
+function applyNavSnapshot(snap, direction = "tab", restoreScrollY = null) {
   state.mobileTab = snap.mobileTab;
   state.inCollectionDetail = snap.inCollectionDetail;
   state.view = snap.view;
@@ -1627,6 +1791,9 @@ function applyNavSnapshot(snap, direction = "tab") {
   state.year = snap.year;
   state.pageTitle = snap.pageTitle;
   state.lastNavDir = direction;
+  state.pendingRestoreScrollY = (direction === "pop" && Number.isFinite(restoreScrollY)) ? Math.max(0, restoreScrollY) : 0;
+  closeBatchMoreMenu();
+  closeContextMenu();
   setSelectMode(false);
   updateActiveNav();
   loadCurrentScreen();
@@ -1636,13 +1803,16 @@ function navigateTo(nextPartial, direction = "push") {
   const prev = captureNavSnapshot();
   const next = { ...prev, ...nextPartial };
   if (isSameNavSnapshot(prev, next)) return;
+  prev.scrollY = window.scrollY || 0;
+  saveCurrentScrollInHistory();
   state.navBack.push(prev);
   if (state.navBack.length > 25) state.navBack.shift();
   state.navForward = [];
+  state.navIndex += 1;
   if (window.history && window.history.pushState) {
-    try { window.history.pushState({ tgNav: true, snap: next }, ""); } catch (_) {}
+    try { window.history.pushState({ tgNav: true, navIndex: state.navIndex, snap: next, scrollY: 0 }, ""); } catch (_) {}
   }
-  applyNavSnapshot(next, direction);
+  applyNavSnapshot(next, direction, 0);
 }
 
 function getOpenModalId() {
@@ -1651,6 +1821,31 @@ function getOpenModalId() {
     if (el && !el.classList.contains("hidden")) return id;
   }
   return null;
+}
+
+function closeTopOverlay(opts = {}) {
+  if (state.story.open) { closeStoryViewer({ fromTouch: Boolean(opts.fromTouch) }); return true; }
+  if ($("infoSheet") && !$("infoSheet").classList.contains("hidden")) { closeInfoSheet(); return true; }
+  if ($("lightbox") && !$("lightbox").classList.contains("hidden")) {
+    closeLightbox({ immediate: Boolean(opts.immediate) });
+    return true;
+  }
+  const openModal = getOpenModalId();
+  if (openModal) {
+    if (openModal === "qrModal") stopCloudSyncPolling();
+    $(openModal).classList.add("hidden");
+    return true;
+  }
+  if ($("batchMoreMenu") && !$("batchMoreMenu").classList.contains("hidden")) { closeBatchMoreMenu(); return true; }
+  if ($("contextMenu") && !$("contextMenu").classList.contains("hidden")) { closeContextMenu(); return true; }
+  if ($("mobileSearchBar") && !$("mobileSearchBar").classList.contains("hidden")) {
+    $("mobileSearchBar").classList.add("hidden");
+    $("mobileSearchInput").value = "";
+    if ($("searchInput")) $("searchInput").value = "";
+    if (state.search) { state.search = ""; loadCurrentScreen(); }
+    return true;
+  }
+  return false;
 }
 
 function canGoBack() {
@@ -1672,35 +1867,26 @@ function canGoForward() {
   return state.navForward.length > 0;
 }
 
-function goBack() {
-  if (state.story.open) { closeStoryViewer(); return true; }
-  if ($("infoSheet") && !$("infoSheet").classList.contains("hidden")) { closeInfoSheet(); return true; }
-  if ($("lightbox") && !$("lightbox").classList.contains("hidden")) { closeLightbox(); return true; }
-  const openModal = getOpenModalId();
-  if (openModal) {
-    if (openModal === "qrModal") stopCloudSyncPolling();
-    $(openModal).classList.add("hidden");
-    return true;
-  }
-  if ($("mobileSearchBar") && !$("mobileSearchBar").classList.contains("hidden")) {
-    $("mobileSearchBar").classList.add("hidden");
-    $("mobileSearchInput").value = "";
-    if ($("searchInput")) $("searchInput").value = "";
-    if (state.search) { state.search = ""; loadCurrentScreen(); }
+function goBack(fromPopstate = false, opts = {}) {
+  // Always pop from our own navBack stack synchronously so Chrome iOS history desync can NEVER deadlock Back or swipe!
+  if (closeTopOverlay({ immediate: Boolean(opts.immediate || fromPopstate), fromTouch: Boolean(opts.fromTouch) })) {
     return true;
   }
   if (state.navBack.length > 0) {
     const cur = captureNavSnapshot();
+    cur.scrollY = window.scrollY || 0;
     const prev = state.navBack.pop();
     state.navForward.push(cur);
     if (state.navForward.length > 25) state.navForward.shift();
-    applyNavSnapshot(prev, "pop");
+    if (!fromPopstate && state.navIndex > 0) state.navIndex -= 1;
+    applyNavSnapshot(prev, "pop", Number(prev.scrollY || 0));
+    saveCurrentScrollInHistory();
     return true;
   }
   if (state.inCollectionDetail) {
     const cur = captureNavSnapshot();
     state.navForward.push(cur);
-    applyNavSnapshot({ ...cur, inCollectionDetail: false }, "pop");
+    applyNavSnapshot({ ...cur, inCollectionDetail: false }, "pop", 0);
     return true;
   }
   if (state.mobileTab === "collections") {
@@ -1709,7 +1895,7 @@ function goBack() {
     applyNavSnapshot({
       mobileTab: "library", inCollectionDetail: false,
       view: "all", topicId: null, albumId: null, year: null, pageTitle: t("nav.all"),
-    }, "pop");
+    }, "pop", 0);
     return true;
   }
   return false;
@@ -1718,10 +1904,16 @@ function goBack() {
 function goForward() {
   if (!canGoForward()) return false;
   const cur = captureNavSnapshot();
+  cur.scrollY = window.scrollY || 0;
+  saveCurrentScrollInHistory();
   const next = state.navForward.pop();
   state.navBack.push(cur);
   if (state.navBack.length > 25) state.navBack.shift();
-  applyNavSnapshot(next, "push");
+  state.navIndex += 1;
+  if (window.history && window.history.pushState) {
+    try { window.history.pushState({ tgNav: true, navIndex: state.navIndex, snap: next, scrollY: 0 }, ""); } catch (_) {}
+  }
+  applyNavSnapshot(next, "push", 0);
   return true;
 }
 
@@ -1750,7 +1942,16 @@ function bindEdgeSwipeNavigation() {
   if (!leftPill || !rightPill || !mainEl) return;
 
   window.addEventListener("popstate", () => {
-    if (canGoBack()) goBack();
+    const now = Date.now();
+    if (now - state.lastEdgeNavAt < 350) return;
+    state.lastEdgeNavAt = now;
+    if (closeTopOverlay({ immediate: true, fromTouch: true })) {
+      if (window.history && window.history.pushState) {
+        try { window.history.pushState({ tgNav: true, navIndex: state.navIndex, snap: captureNavSnapshot(), scrollY: window.scrollY || 0 }, ""); } catch (_) {}
+      }
+      return;
+    }
+    if (canGoBack()) goBack(true, { immediate: true, fromTouch: true });
   });
 
   let mode = null; // "back" | "forward"
@@ -1760,8 +1961,10 @@ function bindEdgeSwipeNavigation() {
   let locked = false;
   let lastDx = 0;
 
+  const isLightboxVisible = () => Boolean($("lightbox") && !$("lightbox").classList.contains("hidden"));
+
   const getDragTarget = () => {
-    if ($("lightbox") && !$("lightbox").classList.contains("hidden")) return $("lightbox");
+    if (isLightboxVisible()) return null;
     return mainEl;
   };
 
@@ -1785,7 +1988,7 @@ function bindEdgeSwipeNavigation() {
     locked = false;
     lastDx = 0;
     if (e.touches.length !== 1) return;
-    if (state.story.open) return;
+    if (state.story.open || state.gridPinching) return;
     if (state.zoom && state.zoom.scale > 1.05) return;
     if (e.target && e.target.closest("#placesMap, .leaflet-container")) return;
     const t = e.touches[0];
@@ -1859,8 +2062,13 @@ function bindEdgeSwipeNavigation() {
     const shouldCommit = Math.abs(dx) >= 74 || (Math.abs(dx) >= 34 && velocity > 0.45);
     if (shouldCommit) {
       resetVisuals(false);
-      if (curMode === "back") goBack();
-      else goForward();
+      if (curMode === "back") {
+        if (Date.now() - state.lastEdgeNavAt < 350) return;
+        state.lastEdgeNavAt = Date.now();
+        goBack(false, { immediate: true, fromTouch: true });
+      } else {
+        goForward();
+      }
     } else {
       resetVisuals(true);
     }
@@ -1899,6 +2107,9 @@ async function loadCurrentScreen() {
   const isPlaces = state.view === "places";
   const isSimilar = state.view === "similar";
   const isTrash = state.view === "trash";
+  if ($("menuGalleryOptions")) {
+    $("menuGalleryOptions").classList.toggle("hidden", showCollections || isPlaces || isSimilar || isTrash);
+  }
 
   $("collectionsWrap").classList.toggle("hidden", !showCollections);
   $("placesWrap").classList.toggle("hidden", showCollections || !isPlaces);
@@ -1932,18 +2143,42 @@ async function loadCurrentScreen() {
   renderYearsBar();
   renderMemories();
 
-  window.scrollTo({ top: 0, behavior: "auto" });
+  const targetScrollY = Number.isFinite(state.pendingRestoreScrollY) ? state.pendingRestoreScrollY : 0;
+  state.pendingRestoreScrollY = null;
+
+  const restoreScrollNow = () => {
+    if (token !== state.screenToken) return;
+    window.scrollTo({ top: targetScrollY, behavior: "auto" });
+    requestAnimationFrame(() => {
+      if (token !== state.screenToken) return;
+      window.scrollTo({ top: targetScrollY, behavior: "auto" });
+      updateFloatingScrollDate();
+    });
+  };
 
   if (showCollections) {
     renderCollections();
+    restoreScrollNow();
   } else if (isPlaces) {
+    window.scrollTo({ top: 0, behavior: "auto" });
     await renderPlacesMap(token);
   } else if (isSimilar) {
+    window.scrollTo({ top: 0, behavior: "auto" });
     await renderSimilarScreen(token);
   } else if (isTrash) {
+    window.scrollTo({ top: 0, behavior: "auto" });
     await renderTrashScreen(token);
   } else {
+    const qKey = getCurrentQueryKey();
+    const wrap = $("galleryWrap");
+    if (wrap && state.renderedQueryKey !== qKey) {
+      wrap.innerHTML = `<div class="empty-state" style="padding:52px 16px;opacity:0.55;"><div style="font-size:13.5px;color:var(--muted);">${escapeHtml(t("gallery.loadingMore"))}</div></div>`;
+      state.items = [];
+      state.renderedCount = 0;
+    }
+    if (targetScrollY === 0) window.scrollTo({ top: 0, behavior: "auto" });
     await loadItems(true);
+    if (token === state.screenToken) restoreScrollNow();
   }
 }
 
@@ -2096,7 +2331,7 @@ function renderCollections() {
     { view: "videos", title: t("nav.videos"), count: st.total_videos || 0, color: "#bf5af2", bg: "rgba(191, 90, 242, 0.16)", icon: `<svg class="sf-icon" viewBox="0 0 24 24"><rect x="3" y="6" width="14" height="12" rx="3"/><path d="m17 10 4-2.5v9L17 14"/></svg>` },
     { view: "screenshots", title: t("nav.screenshots"), count: st.total_screenshots || 0, color: "#30d158", bg: "rgba(48, 209, 88, 0.16)", icon: `<svg class="sf-icon" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 5.5h4"/></svg>` },
     { view: "places", title: t("nav.placesFull"), count: st.total_places || 0, color: "#ff9f0a", bg: "rgba(255, 159, 10, 0.16)", icon: `<svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>` },
-    { view: "similar", title: t("nav.similarFull"), count: "AI", color: "#ff375f", bg: "rgba(255, 55, 95, 0.14)", icon: `<svg class="sf-icon" viewBox="0 0 24 24"><rect x="4" y="4" width="11" height="11" rx="2.5"/><rect x="9" y="9" width="11" height="11" rx="2.5"/></svg>` },
+    { view: "similar", title: t("nav.similarFull"), count: "", color: "#ff375f", bg: "rgba(255, 55, 95, 0.14)", icon: `<svg class="sf-icon" viewBox="0 0 24 24"><rect x="4" y="4" width="11" height="11" rx="2.5"/><rect x="9" y="9" width="11" height="11" rx="2.5"/></svg>` },
     { view: "trash", title: t("nav.trash"), count: st.total_trash || 0, color: "#ff453a", bg: "rgba(255, 69, 58, 0.16)", icon: `<svg class="sf-icon" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>` },
   ];
 
@@ -2112,13 +2347,13 @@ function renderCollections() {
       <button id="mobileNewAlbumBtn" class="coll-pill-btn">${escapeHtml(t("mobile.newAlbumBtn"))}</button>
     </div>
     ${hasAlbums
-      ? `<div class="coll-folders-grid" id="collAlbumsGrid"></div>`
+      ? `<div class="coll-folders-grid is-3col" id="collAlbumsGrid"></div>`
       : `<button id="mobileEmptyAlbumBtn" class="coll-empty-row"><span>${escapeHtml(t("mobile.firstAlbumBtn"))}</span><svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>`}
 
     <div class="coll-section-head">
       <div class="coll-section-title">${escapeHtml(t("nav.topics"))}</div>
     </div>
-    <div class="coll-folders-grid" id="collFoldersGrid"></div>
+    <div class="coll-folders-grid is-3col" id="collFoldersGrid"></div>
   `;
 
   $("mobileNewAlbumBtn").onclick = promptCreateAlbum;
@@ -2152,10 +2387,19 @@ function renderCollections() {
   if (albumsGrid) {
     for (const a of state.albums) {
       const card = document.createElement("button");
+      card.type = "button";
       card.className = "coll-folder-card";
       const coverHtml = a.cover_thumb ? `<img src="/api/thumbs/${encodeURIComponent(a.cover_thumb)}" alt="" loading="lazy" decoding="async" />` : `<div class="coll-folder-empty">${escapeHtml(t("mobile.albumPlaceholder"))}</div>`;
       card.innerHTML = `${coverHtml}<div class="coll-folder-overlay"><div class="coll-folder-title">${escapeHtml(a.name)}</div><div class="coll-folder-sub">${escapeHtml(pluralFiles(Number(a.item_count || 0)))}</div></div>`;
-      card.onclick = () => {
+      const consumeLongPress = bindLongPress(card, (cx, cy) => {
+        openAlbumContextMenu(a, cx, cy);
+      });
+      card.onclick = (e) => {
+        if (consumeLongPress()) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         navigateTo({
           view: "all", albumId: a.id, topicId: null, year: null,
           pageTitle: a.name, inCollectionDetail: true,
@@ -2662,6 +2906,7 @@ async function loadItems(reset = true) {
 
     const data = await api(`/api/items?${params.toString()}`);
     if (token !== state.loadToken) return;
+    const qKey = getCurrentQueryKey();
     const newItems = data.items || [];
     const prevLen = reset ? 0 : state.items.length;
     if (reset) state.items = newItems;
@@ -2672,6 +2917,7 @@ async function loadItems(reset = true) {
     const showCollections = state.mobileTab === "collections" && !state.inCollectionDetail && window.innerWidth <= 820;
     const isGallery = !showCollections && !["places", "similar", "trash"].includes(state.view);
     $("scrollSentinel").classList.toggle("hidden", !isGallery || !state.hasMore);
+    state.renderedQueryKey = qKey;
     if (reset || prevLen === 0) renderGallery();
     else appendGalleryItems(prevLen);
   } finally {
@@ -2840,7 +3086,10 @@ function patchItemFavoriteInDOM(itemId, isFav, prevFavOverride = undefined) {
 function setSelectMode(enabled) {
   const changed = state.selectMode !== enabled || (!enabled && state.selectedIds.size > 0);
   state.selectMode = enabled;
-  if (!enabled) state.selectedIds.clear();
+  if (!enabled) {
+    state.selectedIds.clear();
+    closeBatchMoreMenu();
+  }
   $("toggleSelectBtn").classList.toggle("btn-primary", enabled);
   $("mobileSelectBtn").textContent = enabled ? t("topbar.done") : t("topbar.select");
   $("mobileSelectBtn").classList.toggle("btn-primary", enabled);
@@ -2857,11 +3106,18 @@ function setSelectMode(enabled) {
 }
 
 function updateBatchUI() {
+  const inAlbum = state.albumId != null;
+  const hasSel = state.selectedIds.size > 0;
   if ($("batchRemoveAlbumBtn")) {
-    const inAlbum = state.albumId != null;
     $("batchRemoveAlbumBtn").classList.toggle("hidden", !inAlbum);
-    $("batchRemoveAlbumBtn").disabled = state.selectedIds.size === 0;
-  } $("batchCount").textContent = `${state.selectedIds.size}`; }
+    $("batchRemoveAlbumBtn").disabled = !hasSel;
+  }
+  if ($("batchMenuRemoveAlbumBtn")) {
+    $("batchMenuRemoveAlbumBtn").classList.toggle("hidden", !inAlbum);
+    $("batchMenuRemoveAlbumBtn").disabled = !hasSel;
+  }
+  $("batchCount").textContent = `${state.selectedIds.size}`;
+}
 
 function buildPhotoCard(item, index) {
   const card = document.createElement("div");
@@ -2872,19 +3128,37 @@ function buildPhotoCard(item, index) {
 
   let pressTimer = null;
   let justLongPressed = false;
-  card.addEventListener("touchstart", () => {
+  let lpStartX = 0;
+  let lpStartY = 0;
+  const cancelCardPress = () => {
+    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+  };
+  card.addEventListener("touchstart", (e) => {
     justLongPressed = false;
-    if (state.selectMode) return;
+    if (state.selectMode || state.gridPinching || e.touches.length !== 1) {
+      cancelCardPress();
+      return;
+    }
+    lpStartX = e.touches[0].clientX;
+    lpStartY = e.touches[0].clientY;
     pressTimer = setTimeout(() => {
+      pressTimer = null;
+      if (state.gridPinching || state.selectMode) return;
       justLongPressed = true;
+      state.suppressClickUntil = Math.max(state.suppressClickUntil, Date.now() + 300);
       state.selectedIds.add(item.id);
       state.lastSelectedIndex = Number(card.dataset.index);
       setSelectMode(true);
     }, 480);
   }, { passive: true });
-  card.addEventListener("touchend", () => clearTimeout(pressTimer), { passive: true });
-  card.addEventListener("touchmove", () => clearTimeout(pressTimer), { passive: true });
-  card.addEventListener("touchcancel", () => { clearTimeout(pressTimer); justLongPressed = false; }, { passive: true });
+  card.addEventListener("touchend", cancelCardPress, { passive: true });
+  card.addEventListener("touchmove", (e) => {
+    if (!pressTimer) return;
+    if (state.gridPinching || e.touches.length !== 1) { cancelCardPress(); return; }
+    const pt = e.touches[0];
+    if (Math.hypot(pt.clientX - lpStartX, pt.clientY - lpStartY) > 10) cancelCardPress();
+  }, { passive: true });
+  card.addEventListener("touchcancel", () => { cancelCardPress(); justLongPressed = false; }, { passive: true });
 
   card.onclick = (e) => {
     if (justLongPressed) {
@@ -3203,6 +3477,227 @@ function renderGallery() {
   appendGalleryItems(0);
 }
 
+/* Mobile two-finger pinch-to-zoom on gallery grid (iOS Photos–style live FLIP card rearrangement: 1 / 2 / 3 / 4 / 5 / 7 / 10 cols) */
+function bindGridPinchZoom() {
+  const wrap = $("galleryWrap");
+  const pill = $("gridZoomPill");
+  if (!wrap) return;
+
+  let startDist = 0;
+  let startIdx = 2;
+  let currentIdx = 2;
+  let anchorItemId = null;
+  let anchorTop = 0;
+  let pillTimer = null;
+  let flipCleanupTimer = null;
+  let lastStepAt = 0;
+
+  const getDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+  const getVisibleCards = (bufferPx = 260) => {
+    const out = [];
+    const vh = window.innerHeight || 800;
+    const cards = wrap.querySelectorAll(".photo-card");
+    for (const c of cards) {
+      const r = c.getBoundingClientRect();
+      if (r.bottom >= -bufferPx && r.top <= vh + bufferPx) {
+        out.push({ el: c, rect: r });
+      }
+    }
+    return out;
+  };
+
+  const findAnchorCard = (midX, midY) => {
+    const cards = getVisibleCards(80);
+    let best = null;
+    let bestDist = Infinity;
+    for (const entry of cards) {
+      const r = entry.rect;
+      const d = Math.hypot((r.left + r.width / 2) - midX, (r.top + r.height / 2) - midY);
+      if (d < bestDist) { bestDist = d; best = { card: entry.el, top: r.top }; }
+    }
+    return best;
+  };
+
+  const showPill = (cols) => {
+    if (!pill) return;
+    pill.textContent = `${cols}×`;
+    pill.classList.remove("hidden");
+    pill.style.opacity = "1";
+    if (pillTimer) clearTimeout(pillTimer);
+  };
+
+  const hidePillSoon = () => {
+    if (!pill) return;
+    if (pillTimer) clearTimeout(pillTimer);
+    pillTimer = setTimeout(() => {
+      pill.style.opacity = "0";
+      setTimeout(() => {
+        if (pill.style.opacity === "0") pill.classList.add("hidden");
+      }, 220);
+    }, 520);
+  };
+
+  const flipToCols = (nextCols) => {
+    if (nextCols === normalizeMobileCols(state.mobileCols)) return;
+    // 1. Capture live visual FIRST rects, then clear any in-flight transforms so LAST rects are true grid slots
+    const firstMap = new Map();
+    const prevCards = getVisibleCards(320);
+    for (const { el, rect } of prevCards) {
+      firstMap.set(el, rect);
+    }
+    const anchorEl = anchorItemId ? wrap.querySelector(`.photo-card[data-item-id="${anchorItemId}"]`) : null;
+    const keepTop = anchorEl ? (firstMap.get(anchorEl)?.top ?? anchorEl.getBoundingClientRect().top) : anchorTop;
+    for (const { el } of prevCards) {
+      el.style.transition = "none";
+      el.style.transform = "";
+      el.style.transformOrigin = "";
+      el.style.opacity = "";
+    }
+
+    // 2. Switch grid columns synchronously
+    state.mobileCols = nextCols;
+    safeLocalSet("tg_mobile_cols", String(nextCols));
+    applyGridPrefs();
+
+    // 3. Pin anchor card under the user's fingers so surrounding tiles fan out / collapse around it
+    if (anchorEl) {
+      const afterTop = anchorEl.getBoundingClientRect().top;
+      const deltaY = afterTop - keepTop;
+      if (Math.abs(deltaY) > 1) {
+        window.scrollTo({ top: Math.max(0, window.scrollY + deltaY), behavior: "auto" });
+      }
+      anchorTop = anchorEl.getBoundingClientRect().top;
+    }
+
+    // 4. Collect LAST rects for all cards now in/near the viewport
+    const lastCards = getVisibleCards(260);
+    const animating = [];
+    wrap.classList.add("is-grid-animating");
+
+    for (const { el, rect: last } of lastCards) {
+      const first = firstMap.get(el);
+      if (first && last.width > 0 && last.height > 0) {
+        const dx = first.left - last.left;
+        const dy = first.top - last.top;
+        const sx = first.width / last.width;
+        const sy = first.height / last.height;
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sx - 1) < 0.01) continue;
+        el.style.transition = "none";
+        el.style.transformOrigin = "top left";
+        el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+        el.style.opacity = "1";
+        animating.push({ el, fadeIn: false });
+      } else {
+        el.style.transition = "none";
+        el.style.opacity = "0";
+        el.style.transform = "scale(0.92)";
+        el.style.transformOrigin = "center center";
+        animating.push({ el, fadeIn: true });
+      }
+    }
+
+    if (!animating.length) {
+      wrap.classList.remove("is-grid-animating");
+      return;
+    }
+
+    void wrap.offsetHeight;
+
+    requestAnimationFrame(() => {
+      for (const { el, fadeIn } of animating) {
+        if (fadeIn) {
+          el.style.transition = "transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease";
+          el.style.transform = "scale(1)";
+          el.style.opacity = "1";
+        } else {
+          el.style.transition = "transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)";
+          el.style.transform = "translate3d(0, 0, 0) scale(1, 1)";
+        }
+      }
+    });
+
+    if (flipCleanupTimer) clearTimeout(flipCleanupTimer);
+    flipCleanupTimer = setTimeout(() => {
+      flipCleanupTimer = null;
+      wrap.classList.remove("is-grid-animating");
+      const dirty = wrap.querySelectorAll(".photo-card[style]");
+      for (const el of dirty) {
+        el.style.transition = "";
+        el.style.transform = "";
+        el.style.transformOrigin = "";
+        el.style.opacity = "";
+      }
+    }, 310);
+
+    if (nextCols >= 5) checkScrollLoadMore();
+    updateFloatingScrollDate();
+  };
+
+  const canPinch = () => {
+    if (window.innerWidth > 820) return false;
+    if (wrap.classList.contains("hidden")) return false;
+    if (state.story.open) return false;
+    if ($("lightbox") && !$("lightbox").classList.contains("hidden")) return false;
+    if (getOpenModalId()) return false;
+    return state.items.length > 0;
+  };
+
+  wrap.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 2 && canPinch()) {
+      if (e.cancelable) e.preventDefault();
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      startDist = Math.max(24, getDist(t1, t2));
+      startIdx = Math.max(0, MOBILE_COL_STEPS.indexOf(normalizeMobileCols(state.mobileCols)));
+      currentIdx = startIdx;
+      const midX = (t1.clientX + t2.clientX) / 2;
+      const midY = (t1.clientY + t2.clientY) / 2;
+      const anchor = findAnchorCard(midX, midY);
+      anchorItemId = anchor ? anchor.card.dataset.itemId : null;
+      anchorTop = anchor ? anchor.top : midY;
+      state.gridPinching = true;
+      wrap.classList.add("is-pinching");
+      showPill(MOBILE_COL_STEPS[currentIdx]);
+    }
+  }, { passive: false });
+
+  wrap.addEventListener("touchmove", (e) => {
+    if (!state.gridPinching) return;
+    if (e.touches.length < 2) return;
+    if (e.cancelable) e.preventDefault();
+    const d = Math.max(24, getDist(e.touches[0], e.touches[1]));
+    const ratio = d / startDist;
+    const rawShift = -Math.log2(ratio) / 0.34;
+    const targetIdx = Math.max(0, Math.min(MOBILE_COL_STEPS.length - 1, Math.round(startIdx + rawShift)));
+    if (targetIdx !== currentIdx) {
+      const now = performance.now();
+      if (now - lastStepAt < 120) return;
+      lastStepAt = now;
+      currentIdx += targetIdx > currentIdx ? 1 : -1;
+      const nextCols = MOBILE_COL_STEPS[currentIdx];
+      showPill(nextCols);
+      if (navigator.vibrate) try { navigator.vibrate(6); } catch (_) {}
+      flipToCols(nextCols);
+    }
+  }, { passive: false });
+
+  const endPinch = (e) => {
+    if (!state.gridPinching) return;
+    if (e.touches && e.touches.length >= 2) return;
+    state.gridPinching = false;
+    state.suppressClickUntil = Math.max(state.suppressClickUntil, Date.now() + 280);
+    wrap.classList.remove("is-pinching");
+    hidePillSoon();
+    anchorItemId = null;
+    checkScrollLoadMore();
+    updateFloatingScrollDate();
+  };
+
+  wrap.addEventListener("touchend", endPinch, { passive: true });
+  wrap.addEventListener("touchcancel", endPinch, { passive: true });
+}
+
 /* Lightbox + Live Photo playback + Pinch Zoom */
 function resetZoom(animate = false) {
   state.zoom.scale = 1; state.zoom.tx = 0; state.zoom.ty = 0;
@@ -3333,7 +3828,12 @@ function preloadLightboxNeighbors(index) {
 
 function openLightbox(index, navHint = "") {
   if (index < 0 || index >= state.items.length) return;
+  if (state.lbCloseTimer) {
+    clearTimeout(state.lbCloseTimer);
+    state.lbCloseTimer = null;
+  }
   const lb = $("lightbox");
+  lb.classList.remove("lb-closing");
   const wasHidden = lb.classList.contains("hidden");
   state.lightboxIndex = index;
   const item = state.items[index];
@@ -3478,18 +3978,19 @@ function playLiveCompanion() {
   });
 }
 
-function closeLightbox() {
+function closeLightbox(opts = {}) {
   const lb = $("lightbox");
   if (lb.classList.contains("hidden")) return;
+  if (state.lbCloseTimer) {
+    clearTimeout(state.lbCloseTimer);
+    state.lbCloseTimer = null;
+  }
   const vidEl = $("lbVideo");
   stopVideoElement(vidEl);
   if ($("lbTgOverlay")) $("lbTgOverlay").classList.add("hidden");
   closeInfoSheet();
-  lb.classList.add("lb-closing");
-  if (state.lbCloseTimer) clearTimeout(state.lbCloseTimer);
-  state.lbCloseTimer = setTimeout(() => {
-    state.lbCloseTimer = null;
-    if (!lb.classList.contains("lb-closing")) return;
+
+  const finalizeClose = () => {
     lb.classList.add("hidden");
     lb.classList.remove("lb-closing", "lb-anim-open", "lb-immersive");
     lb.style.background = "";
@@ -3512,6 +4013,17 @@ function closeLightbox() {
       state.pendingGalleryReload = false;
       if (!["places", "similar", "trash"].includes(state.view)) loadItems(true);
     }
+  };
+
+  if (opts && opts.immediate) {
+    finalizeClose();
+    return;
+  }
+  lb.classList.add("lb-closing");
+  state.lbCloseTimer = setTimeout(() => {
+    state.lbCloseTimer = null;
+    if (!lb.classList.contains("lb-closing")) return;
+    finalizeClose();
   }, 190);
 }
 
@@ -4663,11 +5175,22 @@ function bindContextMenu() {
     });
   });
 
-  document.addEventListener("mousedown", (e) => {
+  const closeMenuOutside = (e) => {
+    const menu = $("contextMenu");
+    if (!menu || menu.classList.contains("hidden")) return;
     if (!e.target.closest("#contextMenu")) closeContextMenu();
-  });
-  window.addEventListener("scroll", closeContextMenu, { passive: true });
-  window.addEventListener("resize", closeContextMenu);
+  };
+  document.addEventListener("mousedown", closeMenuOutside);
+  document.addEventListener("touchstart", closeMenuOutside, { passive: true });
+  let lastCtxScrollY = window.scrollY;
+  window.addEventListener("scroll", () => {
+    if (Math.abs(window.scrollY - lastCtxScrollY) > 12) {
+      closeContextMenu();
+      closeBatchMoreMenu();
+    }
+    lastCtxScrollY = window.scrollY;
+  }, { passive: true });
+  window.addEventListener("resize", () => { closeContextMenu(); closeBatchMoreMenu(); });
 }
 
 async function toggleCurrentFavorite() {
@@ -5234,13 +5757,24 @@ function bindEvents() {
     navigateTo({ mobileTab: "collections", inCollectionDetail: false }, "tab");
   };
   $("mobileBackBtn").onclick = () => {
-    goBack();
+    goBack(false);
   };
 
-  $("mobileMoreBtn").onclick = (e) => { e.stopPropagation(); $("mobileMoreMenu").classList.toggle("hidden"); };
+  $("mobileMoreBtn").onclick = (e) => {
+    e.stopPropagation();
+    closeBatchMoreMenu();
+    if ($("menuGalleryOptions")) {
+      const showCollections = state.mobileTab === "collections" && !state.inCollectionDetail && window.innerWidth <= 820;
+      const isGallery = !showCollections && !["places", "similar", "trash"].includes(state.view);
+      $("menuGalleryOptions").classList.toggle("hidden", !isGallery);
+    }
+    $("mobileMoreMenu").classList.toggle("hidden");
+  };
   document.addEventListener("click", (e) => {
     const menu = $("mobileMoreMenu");
-    if (!menu.classList.contains("hidden") && !menu.contains(e.target) && e.target !== $("mobileMoreBtn")) menu.classList.add("hidden");
+    if (menu && !menu.classList.contains("hidden") && !menu.contains(e.target) && !e.target.closest("#mobileMoreBtn")) menu.classList.add("hidden");
+    const bm = $("batchMoreMenu");
+    if (bm && !bm.classList.contains("hidden") && !bm.contains(e.target) && !e.target.closest("#batchMoreBtn")) bm.classList.add("hidden");
   });
   $("menuSearchBtn").onclick = () => {
     $("mobileMoreMenu").classList.add("hidden");
@@ -5284,13 +5818,23 @@ function bindEvents() {
   $("toggleSelectBtn").onclick = () => setSelectMode(!state.selectMode);
   $("mobileSelectBtn").onclick = () => setSelectMode(!state.selectMode);
   $("batchCancelBtn").onclick = () => setSelectMode(false);
-  $("batchDownloadBtn").onclick = downloadSelectedIndividually;
-  $("batchAlbumBtn").onclick = addSelectedToAlbum;
-  if ($("batchRemoveAlbumBtn")) $("batchRemoveAlbumBtn").onclick = () => removeItemsFromCurrentAlbumByIds(Array.from(state.selectedIds));
-
-  $("batchDeleteBtn").onclick = () => deleteItemsByIds(Array.from(state.selectedIds));
-  $("batchTagBtn").onclick = () => tagItemsByIds(Array.from(state.selectedIds));
-  $("batchZipBtn").onclick = () => zipItemsByIds(Array.from(state.selectedIds));
+  $("batchDownloadBtn").onclick = () => { closeBatchMoreMenu(); downloadSelectedIndividually(); };
+  $("batchAlbumBtn").onclick = () => { closeBatchMoreMenu(); addSelectedToAlbum(); };
+  if ($("batchRemoveAlbumBtn")) $("batchRemoveAlbumBtn").onclick = () => { closeBatchMoreMenu(); removeItemsFromCurrentAlbumByIds(Array.from(state.selectedIds)); };
+  $("batchDeleteBtn").onclick = () => { closeBatchMoreMenu(); deleteItemsByIds(Array.from(state.selectedIds)); };
+  $("batchTagBtn").onclick = () => { closeBatchMoreMenu(); tagItemsByIds(Array.from(state.selectedIds)); };
+  $("batchZipBtn").onclick = () => { closeBatchMoreMenu(); zipItemsByIds(Array.from(state.selectedIds)); };
+  if ($("batchMoreBtn")) {
+    $("batchMoreBtn").onclick = (e) => {
+      e.stopPropagation();
+      const bm = $("batchMoreMenu");
+      if (bm) bm.classList.toggle("hidden");
+    };
+  }
+  if ($("batchMenuZipBtn")) $("batchMenuZipBtn").onclick = () => { closeBatchMoreMenu(); zipItemsByIds(Array.from(state.selectedIds)); };
+  if ($("batchMenuAlbumBtn")) $("batchMenuAlbumBtn").onclick = () => { closeBatchMoreMenu(); addSelectedToAlbum(); };
+  if ($("batchMenuRemoveAlbumBtn")) $("batchMenuRemoveAlbumBtn").onclick = () => { closeBatchMoreMenu(); removeItemsFromCurrentAlbumByIds(Array.from(state.selectedIds)); };
+  if ($("batchMenuTagBtn")) $("batchMenuTagBtn").onclick = () => { closeBatchMoreMenu(); tagItemsByIds(Array.from(state.selectedIds)); };
 
   if ($("pickFolderBtn")) {
     $("pickFolderBtn").onclick = async () => {
@@ -5728,11 +6272,11 @@ function bindEvents() {
 
   document.addEventListener("click", (e) => {
     if (!state.selectMode || state.justMarqueeDragged) return;
-    if (e.target.closest(".photo-card, #batchBar, #zipProgressCard, #contextMenu, #toggleSelectBtn, #mobileSelectBtn, .modal-card, .lightbox, #glassDialogModal, .glass-dialog-backdrop, .topbar, .sidebar, #timelineScrubber, #yearsBar, .similar-toolbar, .mobile-header, .more-menu")) return;
+    if (e.target.closest(".photo-card, #batchBar, #batchMoreMenu, #zipProgressCard, #contextMenu, #toggleSelectBtn, #mobileSelectBtn, .modal-card, .lightbox, #glassDialogModal, .glass-dialog-backdrop, .topbar, .sidebar, #timelineScrubber, #yearsBar, .similar-toolbar, .mobile-header, .more-menu")) return;
     setSelectMode(false);
   });
 
-  $("storyCloseBtn").onclick = closeStoryViewer;
+  $("storyCloseBtn").onclick = () => closeStoryViewer({ fromTouch: false });
   $("storyPrevBtn").onclick = (e) => { e.stopPropagation(); prevStorySlide(); };
   $("storyNextBtn").onclick = (e) => { e.stopPropagation(); nextStorySlide(); };
   $("storyPauseBtn").onclick = (e) => { e.stopPropagation(); toggleStoryPause(); };
@@ -5779,7 +6323,7 @@ function bindEvents() {
     if (state.story.open) {
       if (e.key === "Escape") {
         if ($("infoSheet") && !$("infoSheet").classList.contains("hidden")) { closeInfoSheet(); return; }
-        closeStoryViewer();
+        closeStoryViewer({ fromTouch: false });
         return;
       }
       if (isTyping) return;
@@ -5794,6 +6338,7 @@ function bindEvents() {
       if ($("backupModal") && !$("backupModal").classList.contains("hidden")) { $("backupModal").classList.add("hidden"); return; }
       if ($("uploadModal") && !$("uploadModal").classList.contains("hidden")) { $("uploadModal").classList.add("hidden"); return; }
       if ($("qrModal") && !$("qrModal").classList.contains("hidden")) { stopCloudSyncPolling(); $("qrModal").classList.add("hidden"); return; }
+      if ($("batchMoreMenu") && !$("batchMoreMenu").classList.contains("hidden")) { closeBatchMoreMenu(); return; }
       if (!$("contextMenu").classList.contains("hidden")) { closeContextMenu(); return; }
       if (!$("infoSheet").classList.contains("hidden")) { closeInfoSheet(); return; }
       if (!$("lightbox").classList.contains("hidden")) { closeLightbox(); return; }

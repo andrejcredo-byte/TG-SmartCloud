@@ -129,6 +129,8 @@
 
       // Batch bar & context menu
       "batch.download": "Скачать",
+      "batch.zip": "Скачать ZIP",
+      "batch.moreTitle": "Ещё",
       "batch.toAlbum": "В альбом",
       "batch.removeFromAlbum": "Убрать из альбома",
       "album.removedFromAlbum": "Убрано из альбома: {files}",
@@ -620,6 +622,8 @@
 
       // Batch bar & context menu
       "batch.download": "Download",
+      "batch.zip": "Download ZIP",
+      "batch.moreTitle": "More",
       "batch.toAlbum": "Add to Album",
       "batch.removeFromAlbum": "Remove from Album",
       "album.removedFromAlbum": "Removed from album: {files}",

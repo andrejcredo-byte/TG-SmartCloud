@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=36" />
   <title>TG SmartCloud</title>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=194" />
-  <link rel="stylesheet" href="/styles.css?v=61" />
+  <link rel="stylesheet" href="/styles.css?v=62" />
 </head>
 <body>
   <!-- AUTH SCREEN (Telegram Bot API only) -->
@@ -258,18 +258,20 @@
           <span data-i18n="mobile.search">Поиск (имя, #тег, дата)</span>
           <svg class="sf-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         </button>
-        <div class="more-menu-sep"></div>
-        <div style="font-size:11.5px;color:var(--muted);padding:4px 10px;" data-i18n="mobile.gridSize">Размер сетки</div>
-        <div class="cols-segmented">
-          <button data-cols="2" data-i18n="mobile.colsLarge">Крупно</button>
-          <button data-cols="3" class="active" data-i18n="mobile.colsMedium">Средне</button>
-          <button data-cols="4" data-i18n="mobile.colsSmall">Мелко</button>
-        </div>
-        <div class="more-menu-sep"></div>
-        <div style="font-size:11.5px;color:var(--muted);padding:4px 10px;" data-i18n="view.modeLabel">Вид галереи</div>
-        <div class="gallery-mode-segmented mobile-mode-seg" role="group" data-i18n-aria="view.modeLabel" aria-label="Вид галереи">
-          <button type="button" data-gallery-mode="days" data-i18n="view.modeDays">По дням</button>
-          <button type="button" data-gallery-mode="grid" data-i18n="view.modeGrid">Лента</button>
+        <div id="menuGalleryOptions">
+          <div class="more-menu-sep"></div>
+          <div style="font-size:11.5px;color:var(--muted);padding:4px 10px;" data-i18n="mobile.gridSize">Размер сетки</div>
+          <div class="cols-segmented">
+            <button data-cols="2" data-i18n="mobile.colsLarge">Крупно</button>
+            <button data-cols="3" class="active" data-i18n="mobile.colsMedium">Средне</button>
+            <button data-cols="4" data-i18n="mobile.colsSmall">Мелко</button>
+          </div>
+          <div class="more-menu-sep"></div>
+          <div style="font-size:11.5px;color:var(--muted);padding:4px 10px;" data-i18n="view.modeLabel">Вид галереи</div>
+          <div class="gallery-mode-segmented mobile-mode-seg" role="group" data-i18n-aria="view.modeLabel" aria-label="Вид галереи">
+            <button type="button" data-gallery-mode="days" data-i18n="view.modeDays">По дням</button>
+            <button type="button" data-gallery-mode="grid" data-i18n="view.modeGrid">Лента</button>
+          </div>
         </div>
         <div class="more-menu-sep"></div>
         <div class="mobile-lang-row">
@@ -377,21 +379,43 @@
   <!-- BATCH MULTI-SELECT BAR -->
   <div id="batchBar" class="batch-bar hidden">
     <span id="batchCount" class="batch-count">0</span>
-    <button id="batchDownloadBtn" class="btn btn-primary" style="padding:8px 13px;font-size:13px;">
+    <button id="batchDownloadBtn" class="btn btn-primary batch-download-btn" type="button">
       <svg class="sf-icon" style="width:15px;height:15px;" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
       <span data-i18n="batch.download">Скачать</span>
     </button>
-    <button id="batchZipBtn" class="btn" style="padding:8px 11px;font-size:13px;">ZIP</button>
-    <button id="batchAlbumBtn" class="btn" style="padding:8px 11px;font-size:13px;" data-i18n="batch.toAlbum">В альбом</button>
-    <button id="batchRemoveAlbumBtn" class="btn hidden" style="padding:8px 11px;font-size:13px;" data-i18n="batch.removeFromAlbum">Убрать из альбома</button>
-    <button id="batchTagBtn" class="btn" style="padding:8px 11px;font-size:13px;" data-i18n="batch.tag"># Тег</button>
-    <button id="batchDeleteBtn" class="btn btn-danger btn-icon" style="width:36px;height:36px;" data-i18n-title="batch.deleteTitle" title="В корзину (24 ч)">
+    <button id="batchZipBtn" class="btn batch-desktop-only" type="button" style="padding:8px 11px;font-size:13px;">ZIP</button>
+    <button id="batchAlbumBtn" class="btn batch-desktop-only" type="button" style="padding:8px 11px;font-size:13px;" data-i18n="batch.toAlbum">В альбом</button>
+    <button id="batchRemoveAlbumBtn" class="btn batch-desktop-only hidden" type="button" style="padding:8px 11px;font-size:13px;" data-i18n="batch.removeFromAlbum">Убрать из альбома</button>
+    <button id="batchTagBtn" class="btn batch-desktop-only" type="button" style="padding:8px 11px;font-size:13px;" data-i18n="batch.tag"># Тег</button>
+    <button id="batchMoreBtn" class="btn btn-icon batch-more-btn" type="button" data-i18n-title="batch.moreTitle" data-i18n-aria="batch.moreTitle" title="Ещё" aria-label="Ещё">
+      <svg class="sf-icon" style="width:17px;height:17px;" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>
+    </button>
+    <button id="batchDeleteBtn" class="btn btn-danger btn-icon batch-icon-btn" type="button" data-i18n-title="batch.deleteTitle" title="В корзину (24 ч)">
       <svg class="sf-icon" style="width:16px;height:16px;" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>
     </button>
-    <button id="batchCancelBtn" class="btn btn-icon" style="width:36px;height:36px;" data-i18n-title="batch.cancelTitle" title="Отмена">
+    <button id="batchCancelBtn" class="btn btn-icon batch-icon-btn" type="button" data-i18n-title="batch.cancelTitle" title="Отмена">
       <svg class="sf-icon" style="width:16px;height:16px;" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
     </button>
   </div>
+  <div id="batchMoreMenu" class="batch-more-menu hidden" role="menu">
+    <button id="batchMenuZipBtn" class="more-menu-item" type="button">
+      <span data-i18n="batch.zip">Скачать ZIP</span>
+      <svg class="sf-icon" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4.5l2 2H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z"/><path d="M12 10v5"/></svg>
+    </button>
+    <button id="batchMenuAlbumBtn" class="more-menu-item" type="button">
+      <span data-i18n="batch.toAlbum">В альбом</span>
+      <svg class="sf-icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg>
+    </button>
+    <button id="batchMenuRemoveAlbumBtn" class="more-menu-item hidden" type="button">
+      <span data-i18n="batch.removeFromAlbum">Убрать из альбома</span>
+      <svg class="sf-icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12h8"/></svg>
+    </button>
+    <button id="batchMenuTagBtn" class="more-menu-item" type="button">
+      <span data-i18n="batch.tag"># Тег</span>
+      <svg class="sf-icon" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></svg>
+    </button>
+  </div>
+  <div id="gridZoomPill" class="grid-zoom-pill hidden" aria-hidden="true"></div>
 
   <!-- MOBILE LIQUID GLASS DOCK -->
   <div id="mobileNav" class="mobile-dock-wrap hidden">
@@ -858,9 +882,9 @@
   <div id="appToast" class="app-toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/vendor/leaflet/leaflet.js?v=194"></script>
-  <script src="/i18n.js?v=69"></script>
+  <script src="/i18n.js?v=70"></script>
   <script src="/client-zip.js?v=1"></script>
   <script src="/cloud-auth.js?v=1"></script>
-  <script src="/app.js?v=77"></script>
+  <script src="/app.js?v=78"></script>
 </body>
 </html>
