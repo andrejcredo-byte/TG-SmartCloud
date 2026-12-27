@@ -1,4 +1,16 @@
-// Cloudflare Pages Functions API для TG SmartCloud (0 ₽, D1 + Telegram Bot API + Cache API)
+// Cloudflare Worker / Pages API для TG SmartCloud (0 ₽, D1 + Telegram Bot API + Cache API)
+
+import {
+  getCloudBackupStatus,
+  recordCloudAlbumDelete,
+  recordCloudAlbumItems,
+  recordCloudAlbumUpsert,
+  recordCloudItemsPurged,
+  recordCloudItemsState,
+  recordCloudSimilarIgnored,
+  runCloudPhoneBackup,
+  scheduleCloudPhoneBackup,
+} from "./cloud_journal.js";
 
 const COOKIE_NAME = "tg_cloud_session";
 const SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 дней
@@ -78,6 +90,8 @@ const CLOUD_I18N = {
     quotaDaily: "Достигнут суточный лимит бесплатной базы Cloudflare D1. Доступ автоматически восстановится в 00:00 UTC.",
     unsupportedMethod: "Метод не поддерживается в облачном режиме",
     ipUnknown: "не определён",
+    heavyModeLoginWait: "Сейчас на компьютере идёт загрузка больших видео (>50 МБ). Дождитесь её завершения или нажмите «Остановить» на компьютере — и вход сразу заработает.",
+    albumEmpty: "Название альбома не может быть пустым",
   },
   en: {
     authRequired: "Sign-in required",
@@ -117,6 +131,8 @@ const CLOUD_I18N = {
     quotaDaily: "Cloudflare D1 free daily limit reached. Access resets automatically at 00:00 UTC.",
     unsupportedMethod: "This action is not available in cloud mode",
     ipUnknown: "unknown",
+    heavyModeLoginWait: "Large video sorting (>50 MB) is currently running on your computer. Wait until it finishes or click “Stop” on the computer — sign-in will resume immediately.",
+    albumEmpty: "Album name cannot be empty",
   },
 };
 
@@ -573,7 +589,7 @@ async function expandWithLiveCompanions(db, itemIds) {
   return [...expanded];
 }
 
-async function purgeTrashItemsCloud(env, itemIds = null, olderThanHours = null) {
+export async function purgeTrashItemsCloud(env, itemIds = null, olderThanHours = null, ctx = null) {
   let items = [];
   if (Array.isArray(itemIds)) {
     const expanded = await expandWithLiveCompanions(env.DB, itemIds);
@@ -688,8 +704,12 @@ async function purgeTrashItemsCloud(env, itemIds = null, olderThanHours = null) 
     }
   }
 
-  const removedTopics = await cleanupEmptyMonthTopics(env);
-  await invalidateCache(env.DB, removedTopics > 0 ? ["stats", "topics"] : ["stats"]);
+  const purgedMsgIds = items.map((x) => Number(x.msg_id)).filter((n) => Number.isFinite(n) && n > 0);
+  if (purgedMsgIds.length) {
+    const gen = await recordCloudItemsPurged(env.DB, purgedMsgIds).catch(() => null);
+    scheduleCloudPhoneBackup(env, ctx, gen);
+  }
+  await invalidateCache(env.DB, ["stats", "topics", "albums_v2"]);
   return {
     ok: true,
     purged: foundIds.length,
@@ -715,10 +735,25 @@ function formatMonthTopicTitle(date) {
 }
 
 async function getOrCreateTopic(env, title, kind = "month", year = null, month = null) {
-  const existing = await env.DB
-    .prepare("SELECT topic_id FROM topics WHERE LOWER(title) = LOWER(?) LIMIT 1")
-    .bind(title)
-    .first();
+  let existing = null;
+  if (kind === "month" && year && month) {
+    existing = await env.DB
+      .prepare("SELECT topic_id FROM topics WHERE kind = 'month' AND year = ? AND month = ? LIMIT 1")
+      .bind(Number(year), Number(month))
+      .first();
+  }
+  if (!existing && kind && kind !== "month" && kind !== "folder") {
+    existing = await env.DB
+      .prepare("SELECT topic_id FROM topics WHERE kind = ? LIMIT 1")
+      .bind(kind)
+      .first();
+  }
+  if (!existing) {
+    existing = await env.DB
+      .prepare("SELECT topic_id FROM topics WHERE LOWER(title) = LOWER(?) LIMIT 1")
+      .bind(title)
+      .first();
+  }
   if (existing) return Number(existing.topic_id);
 
   const chatId = Number(env.CHAT_ID);
@@ -743,31 +778,11 @@ async function getOrCreateTopic(env, title, kind = "month", year = null, month =
   return topicId;
 }
 
-async function cleanupEmptyMonthTopics(env) {
-  const { results } = await env.DB
-    .prepare(
-      `SELECT t.topic_id, t.title
-       FROM topics t
-       LEFT JOIN items i ON i.topic_id = t.topic_id
-       WHERE t.kind = 'month'
-       GROUP BY t.topic_id
-       HAVING COUNT(i.id) = 0`
-    )
-    .all();
-
-  const chatId = Number(env.CHAT_ID);
-  let removed = 0;
-  for (const t of results || []) {
-    const tid = Number(t.topic_id);
-    if (chatId && tid > 1 && env.BOT_TOKEN) {
-      try {
-        await tgCall(env, "deleteForumTopic", { chat_id: chatId, message_thread_id: tid });
-      } catch (_) {}
-    }
-    await env.DB.prepare("DELETE FROM topics WHERE topic_id = ?").bind(tid).run();
-    removed++;
-  }
-  return removed;
+async function cleanupEmptyMonthTopics(_env) {
+  // Never delete Telegram Forum Topics from Cloudflare: during multi-batch/paused PC sync,
+  // D1 may temporarily have month topics whose items have not synced yet.
+  // Only the desktop app (with the complete catalog) cleans up empty month topics.
+  return 0;
 }
 
 async function pairLivePhotos(db) {
@@ -1063,7 +1078,11 @@ export async function onRequest(context) {
           settings: {},
         });
       }
-      const [stats, botUser] = await Promise.all([getStats(env.DB), getCloudBotUser(env)]);
+      const [stats, botUser, bkpStatus] = await Promise.all([
+        getStats(env.DB),
+        getCloudBotUser(env),
+        getCloudBackupStatus(env).catch(() => ({ last_backup_ts: null, backup_telegram_url: "" })),
+      ]);
       return json({
         app_name: "TG SmartCloud",
         language: reqLang,
@@ -1092,7 +1111,8 @@ export async function onRequest(context) {
         uploaded_path: "",
         lan_url: url.origin,
         cache_stats: cacheEmpty,
-        backup_telegram_url: "",
+        last_backup_ts: bkpStatus.last_backup_ts,
+        backup_telegram_url: bkpStatus.backup_telegram_url || "",
         settings: {},
       });
     }
@@ -1117,6 +1137,10 @@ export async function onRequest(context) {
       }
       const ip = getClientIp(request);
       const nowSec = Math.floor(Date.now() / 1000);
+      const heavyRow = await env.DB.prepare("SELECT v FROM app_config WHERE k = 'heavy_mode_until' LIMIT 1").first().catch(() => null);
+      if (Number(heavyRow?.v || 0) > nowSec) {
+        return errorJson(ct(lang, "heavyModeLoginWait"), 409);
+      }
       let attemptRow = null;
       if (ip) {
         try {
@@ -1635,20 +1659,27 @@ export async function onRequest(context) {
     if (method === "POST" && path === "/albums") {
       const body = await request.json().catch(() => ({}));
       const name = String(body.name || "").trim();
-      if (!name) return errorJson("Название альбома не может быть пустым", 400);
+      if (!name) return errorJson(ct(getReqLang(request), "albumEmpty"), 400);
       await env.DB.prepare("INSERT OR IGNORE INTO albums (name) VALUES (?)").bind(name).run();
-      const row = await env.DB.prepare("SELECT id, name FROM albums WHERE name = ?").bind(name).first();
+      const row = await env.DB.prepare("SELECT id, name, created_at FROM albums WHERE name = ?").bind(name).first();
+      const gen = await recordCloudAlbumUpsert(env.DB, name, row?.created_at || null).catch(() => null);
+      scheduleCloudPhoneBackup(env, context, gen);
       await invalidateCache(env.DB, ["albums_v2"]);
-      return json(row);
+      return json({ id: row?.id, name: row?.name });
     }
 
     const albumMatch = path.match(/^\/albums\/(\d+)$/);
     if (method === "DELETE" && albumMatch) {
       const aid = Number(albumMatch[1]);
+      const existingAlb = await env.DB.prepare("SELECT name FROM albums WHERE id = ? LIMIT 1").bind(aid).first();
       await env.DB.batch([
         env.DB.prepare("DELETE FROM album_items WHERE album_id = ?").bind(aid),
         env.DB.prepare("DELETE FROM albums WHERE id = ?").bind(aid),
       ]);
+      if (existingAlb?.name) {
+        const gen = await recordCloudAlbumDelete(env.DB, existingAlb.name).catch(() => null);
+        scheduleCloudPhoneBackup(env, context, gen);
+      }
       await invalidateCache(env.DB, ["albums_v2"]);
       return json({ ok: true });
     }
@@ -1663,6 +1694,8 @@ export async function onRequest(context) {
           env.DB.prepare("INSERT OR IGNORE INTO album_items (album_id, item_id) VALUES (?, ?)").bind(aid, iid)
         );
         await env.DB.batch(stmts);
+        const gen = await recordCloudAlbumItems(env.DB, "item_add", aid, ids).catch(() => null);
+        scheduleCloudPhoneBackup(env, context, gen);
         await invalidateCache(env.DB, ["albums_v2"]);
       }
       return json({ ok: true, added: ids.length });
@@ -1681,6 +1714,8 @@ export async function onRequest(context) {
             .bind(aid, ...chunk)
             .run();
         }
+        const gen = await recordCloudAlbumItems(env.DB, "item_remove", aid, ids).catch(() => null);
+        scheduleCloudPhoneBackup(env, context, gen);
         await invalidateCache(env.DB, ["albums_v2"]);
       }
       return json({ ok: true, removed: ids.length });
@@ -1915,6 +1950,8 @@ export async function onRequest(context) {
       if (!row) return errorJson(ct(getReqLang(request), "fileNotFound"), 404);
       const newVal = row.is_favorite ? 0 : 1;
       await env.DB.prepare("UPDATE items SET is_favorite = ? WHERE id = ?").bind(newVal, itemId).run();
+      const gen = await recordCloudItemsState(env.DB, [itemId]).catch(() => null);
+      scheduleCloudPhoneBackup(env, context, gen);
       await invalidateCache(env.DB, ["stats"]);
       return json({ ok: true, is_favorite: Boolean(newVal) });
     }
@@ -1926,6 +1963,8 @@ export async function onRequest(context) {
       const cleaned = sanitizeTags(body.tags);
       const res = await env.DB.prepare("UPDATE items SET tags = ? WHERE id = ? AND deleted_at IS NULL").bind(cleaned, itemId).run();
       if (!res?.meta?.changes) return errorJson(ct(getReqLang(request), "fileNotFound"), 404);
+      const gen = await recordCloudItemsState(env.DB, [itemId]).catch(() => null);
+      scheduleCloudPhoneBackup(env, context, gen);
       return json({ ok: true, tags: cleaned });
     }
 
@@ -1944,15 +1983,21 @@ export async function onRequest(context) {
       }
 
       const updates = [];
+      const touchedIds = [];
       for (const row of rows) {
         const existing = String(row.tags || "").split(/\s+/).filter(Boolean);
         for (const nt of newTags) {
           if (!existing.includes(nt)) existing.push(nt);
         }
+        touchedIds.push(Number(row.id));
         updates.push(env.DB.prepare("UPDATE items SET tags = ? WHERE id = ?").bind(existing.join(" "), Number(row.id)));
       }
       for (let i = 0; i < updates.length; i += 80) {
         await env.DB.batch(updates.slice(i, i + 80));
+      }
+      if (touchedIds.length) {
+        const gen = await recordCloudItemsState(env.DB, touchedIds).catch(() => null);
+        scheduleCloudPhoneBackup(env, context, gen);
       }
       return json({ ok: true, updated: updates.length });
     }
@@ -1984,7 +2029,7 @@ export async function onRequest(context) {
         return { ...d, hours_left: hoursLeft };
       });
       if (hasExpired && typeof context.waitUntil === "function") {
-        context.waitUntil(purgeTrashItemsCloud(env, null, TRASH_RETENTION_HOURS).catch(() => {}));
+        context.waitUntil(purgeTrashItemsCloud(env, null, TRASH_RETENTION_HOURS, context).catch(() => {}));
       }
       return json({ items, count: items.length, retention_hours: TRASH_RETENTION_HOURS });
     }
@@ -1993,11 +2038,15 @@ export async function onRequest(context) {
       const body = await request.json().catch(() => ({}));
       const rawIds = Array.isArray(body.ids) ? body.ids.map(Number).filter(Number.isFinite) : null;
       let restored = 0;
+      let touchedIds = [];
       if (rawIds === null) {
+        const pre = await env.DB.prepare("SELECT id FROM items WHERE deleted_at IS NOT NULL").all();
+        touchedIds = (pre?.results || []).map((r) => Number(r.id)).filter(Number.isFinite);
         const res = await env.DB.prepare("UPDATE items SET deleted_at = NULL WHERE deleted_at IS NOT NULL").run();
         restored = Number(res?.meta?.changes || 0);
       } else if (rawIds.length) {
         const expanded = await expandWithLiveCompanions(env.DB, rawIds);
+        touchedIds = expanded;
         for (let i = 0; i < expanded.length; i += 80) {
           const chunk = expanded.slice(i, i + 80);
           const ph = chunk.map(() => "?").join(",");
@@ -2008,6 +2057,10 @@ export async function onRequest(context) {
           restored += Number(res?.meta?.changes || 0);
         }
       }
+      if (restored > 0 && touchedIds.length) {
+        const gen = await recordCloudItemsState(env.DB, touchedIds).catch(() => null);
+        scheduleCloudPhoneBackup(env, context, gen);
+      }
       await invalidateCache(env.DB);
       return json({ ok: true, restored });
     }
@@ -2015,7 +2068,7 @@ export async function onRequest(context) {
     if (method === "POST" && path === "/trash/purge") {
       const body = await request.json().catch(() => ({}));
       const rawIds = Array.isArray(body.ids) ? body.ids.map(Number).filter(Number.isFinite) : null;
-      const res = await purgeTrashItemsCloud(env, rawIds);
+      const res = await purgeTrashItemsCloud(env, rawIds, null, context);
       return json(res);
     }
 
@@ -2030,6 +2083,8 @@ export async function onRequest(context) {
           .prepare(`UPDATE items SET deleted_at = ? WHERE id IN (${ph}) AND deleted_at IS NULL`)
           .bind(nowIso, ...expanded)
           .run();
+        const gen = await recordCloudItemsState(env.DB, expanded).catch(() => null);
+        scheduleCloudPhoneBackup(env, context, gen);
       }
       await invalidateCache(env.DB);
       return json({ ok: true, trashed: expanded.length });
@@ -2049,6 +2104,10 @@ export async function onRequest(context) {
           .prepare(`UPDATE items SET deleted_at = ? WHERE id IN (${ph}) AND deleted_at IS NULL`)
           .bind(nowIso, ...chunk)
           .run();
+      }
+      if (expanded.length) {
+        const gen = await recordCloudItemsState(env.DB, expanded).catch(() => null);
+        scheduleCloudPhoneBackup(env, context, gen);
       }
       await invalidateCache(env.DB);
       return json({ ok: true, deleted: expanded.length, trashed: expanded.length });
@@ -2250,6 +2309,8 @@ export async function onRequest(context) {
           env.DB.prepare("INSERT OR IGNORE INTO similar_ignored (item_id) VALUES (?)").bind(iid)
         );
         await env.DB.batch(stmts);
+        const gen = await recordCloudSimilarIgnored(env.DB, ids).catch(() => null);
+        scheduleCloudPhoneBackup(env, context, gen);
         await invalidateCache(env.DB, [
           "similar_v2:strict:0", "similar_v2:strict:1",
           "similar_v2:normal:0", "similar_v2:normal:1",
@@ -2369,16 +2430,28 @@ export async function onRequest(context) {
         }
       }
       await pairLivePhotos(env.DB);
+      const uploadedIds = results
+        .filter((r) => r && r.status === "uploaded" && Number.isFinite(Number(r.item_id)))
+        .map((r) => Number(r.item_id));
+      if (uploadedIds.length) {
+        const gen = await recordCloudItemsState(env.DB, uploadedIds, { asUpload: true }).catch(() => null);
+        scheduleCloudPhoneBackup(env, context, gen);
+      }
       await invalidateCache(env.DB);
       return json({ ok: true, results });
     }
 
-    // 16) Sync (Live Photos + очистка пустых папок)
+    // 16) Manual Telegram Phone Backup from Cloud UI
+    if (method === "POST" && path === "/backup") {
+      const res = await runCloudPhoneBackup(env, { force: true });
+      return json(res);
+    }
+
+    // 17) Sync (Live Photos)
     if (method === "POST" && path === "/sync") {
       const paired = await pairLivePhotos(env.DB);
-      const cleaned = await cleanupEmptyMonthTopics(env);
       await invalidateCache(env.DB);
-      return json({ ok: true, paired, cleaned, message: ct(getReqLang(request), "syncDone") });
+      return json({ ok: true, paired, cleaned: 0, message: ct(getReqLang(request), "syncDone") });
     }
 
     return errorJson(ct(getReqLang(request), "unsupportedMethod"), 404);

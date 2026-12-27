@@ -87,6 +87,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "action_purge_trash": "Окончательная очистка корзины",
         "action_copy_heavy": "Копирование файлов в буфер",
         "action_clear_heavy": "Очистка списка больших файлов",
+        "action_regen_qr": "Сброс ключа доступа по Wi-Fi",
+        "lan_qr_required": "Отсканируйте QR-код в окне «Телефон» на компьютере, чтобы открыть галерею по Wi-Fi.",
 
         # Folder picker & local folders
         "pick_folder_prompt": "Выберите папку с фото и видео",
@@ -206,6 +208,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "cloud_err_not_configured": "Сначала вставьте адрес сайта Cloudflare и код подключения.",
         "cloud_sync_already_running": "Отправка на сайт уже идёт.",
         "cloud_sync_checking": "Проверяю, что уже отправлено на сайт…",
+        "cloud_sync_pulling": "Забираю изменения со смартфона…",
         "cloud_sync_started": "Запускаю отправку на сайт…",
         "cloud_sync_topics": "Отправляю папки…",
         "cloud_sync_items": "Отправляю карточки фото: {done} из {total}",
@@ -217,9 +220,9 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "cloud_sync_done_storage_full": "Карточки отправлены, но база превью 500 МБ заполнена ({done} из {total}) — остальные превью сайт возьмёт из Telegram.",
         "cloud_sync_stopped": "Остановлено ({done} из {total}). Прогресс сохранён — можно продолжить позже.",
         "cloud_sync_quota": "За сегодня отправлено {done} из {total} — дневной лимит бесплатного Cloudflare достигнут. Прогресс сохранён: завтра нажмите «Продолжить».",
-        "heavy_webhook_conflict": "К этому боту подключён сайт Cloudflare 24/7. Нажмите «Переключить на ПК и разобрать», чтобы временно передать бота компьютеру. После разбора один раз откройте облачный сайт — вход по кнопке вернётся сам.",
-        "heavy_restore_cloud_note": "Откройте ваш сайт Cloudflare 24/7 один раз, чтобы вернуть кнопки входа в Telegram.",
-        "connect_webhook_note": "Бот был подключён к сайту Cloudflare 24/7 — откройте сайт один раз, чтобы вернуть подтверждение входа в боте.",
+        "heavy_webhook_conflict": "К этому боту подключён сайт на Cloudflare. Нажмите «Переключить на ПК и разобрать», чтобы временно передать бота компьютеру. После разбора вход по кнопке на сайте вернётся автоматически.",
+        "heavy_restore_cloud_note": "Откройте ваш сайт на Cloudflare один раз, чтобы вернуть кнопки входа в Telegram.",
+        "connect_webhook_note": "Бот был подключён к сайту на Cloudflare — откройте сайт один раз, чтобы вернуть подтверждение входа в боте.",
 
         # Heavy files (>50 MB)
         "heavy_empty": "Нет больших файлов (>50 МБ) в очереди",
@@ -230,10 +233,10 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "heavy_waiting": "Жду файлы в теме «{topic}» (осталось {count})...",
         "heavy_stopped_left": "Разбор остановлен (осталось {pending})",
         "heavy_stopped": "Разбор больших файлов остановлен",
-        "heavy_stopped_left_restore_cloud": "Разбор остановлен (осталось {pending}). Откройте сайт Cloudflare 24/7 один раз, чтобы вернуть кнопки входа.",
-        "heavy_stopped_restore_cloud": "Разбор остановлен. Откройте сайт Cloudflare 24/7 один раз, чтобы вернуть кнопки входа.",
+        "heavy_stopped_left_restore_cloud": "Разбор остановлен (осталось {pending}). Откройте сайт на Cloudflare один раз, чтобы вернуть кнопки входа.",
+        "heavy_stopped_restore_cloud": "Разбор остановлен. Откройте сайт на Cloudflare один раз, чтобы вернуть кнопки входа.",
         "heavy_all_done": "✅ Все большие файлы разобраны!",
-        "heavy_all_done_restore_cloud": "✅ Все большие файлы разобраны! Откройте ваш сайт Cloudflare 24/7 один раз, чтобы вернуть кнопки входа.",
+        "heavy_all_done_restore_cloud": "✅ Все большие файлы разобраны! Откройте ваш сайт на Cloudflare один раз, чтобы вернуть кнопки входа.",
         "heavy_progress": "Разобрано {done} из {total} (осталось {remaining})",
         "heavy_bot_compressed": "⚠️ Этот файл отправлен со сжатием! Удалите его и отправьте заново строго КАК ФАЙЛ (Без сжатия).",
         "heavy_bot_no_match": (
@@ -262,6 +265,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "err_backup_not_found": "Файл бэкапа не найден.",
         "err_backup_too_small": "Файл слишком маленький — это не база данных TG SmartCloud.",
         "err_invalid_backup": "Файл не является базой SQLite (выберите tg_cloud_backup_*.db.gz или .db).",
+        "err_invalid_phone_backup": "Файл мобильного бэкапа повреждён или имеет неверный формат.",
         "err_backup_corrupt": "Файл базы данных повреждён (PRAGMA quick_check не пройден).",
         "err_backup_not_tg": "Это база SQLite, но не бэкап TG SmartCloud (нет таблиц items/topics).",
         "err_backup_items_cols": "Некорректная структура таблицы items (отсутствуют колонки: {cols}).",
@@ -311,6 +315,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "action_purge_trash": "Permanently emptying Trash",
         "action_copy_heavy": "Copying files to clipboard",
         "action_clear_heavy": "Clearing the large-file queue",
+        "action_regen_qr": "Resetting the Wi-Fi access key",
+        "lan_qr_required": "Scan the QR code in the “Phone” window on your computer to open the gallery over Wi-Fi.",
 
         # Folder picker & local folders
         "pick_folder_prompt": "Choose a folder with photos and videos",
@@ -430,6 +436,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "cloud_err_not_configured": "Paste your Cloudflare site URL and connection code first.",
         "cloud_sync_already_running": "Sync to site is already running.",
         "cloud_sync_checking": "Checking what is already on the site…",
+        "cloud_sync_pulling": "Fetching edits from your phone…",
         "cloud_sync_started": "Starting sync to site…",
         "cloud_sync_topics": "Sending folders…",
         "cloud_sync_items": "Sending photo records: {done} of {total}",
@@ -441,9 +448,9 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "cloud_sync_done_storage_full": "Records sent, but the 500 MB preview DB is full ({done} of {total}) — remaining previews will load from Telegram.",
         "cloud_sync_stopped": "Stopped ({done} of {total}). Progress is saved — resume anytime.",
         "cloud_sync_quota": "Sent {done} of {total} today — free Cloudflare daily limit reached. Progress is saved: click Resume tomorrow.",
-        "heavy_webhook_conflict": "Your Cloudflare 24/7 site is using this bot. Click “Switch to PC & sort” to temporarily move the bot to this computer. Once done, open your cloud site once to restore login buttons automatically.",
-        "heavy_restore_cloud_note": "Open your Cloudflare 24/7 site once to restore Telegram login buttons.",
-        "connect_webhook_note": "This bot was linked to a Cloudflare 24/7 site — open the site once to restore Telegram login confirmations.",
+        "heavy_webhook_conflict": "Your Cloudflare site is using this bot. Click “Switch to PC & sort” to temporarily move the bot to this computer. Once done, login buttons on your site will resume automatically.",
+        "heavy_restore_cloud_note": "Open your Cloudflare site once to restore Telegram login buttons.",
+        "connect_webhook_note": "This bot was linked to a Cloudflare site — open the site once to restore Telegram login confirmations.",
 
         # Heavy files (>50 MB)
         "heavy_empty": "No large files (>50 MB) in the queue",
@@ -454,10 +461,10 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "heavy_waiting": "Waiting for files in “{topic}” ({count} remaining)...",
         "heavy_stopped_left": "Sorting stopped ({pending} remaining)",
         "heavy_stopped": "Large-file sorting stopped",
-        "heavy_stopped_left_restore_cloud": "Sorting stopped ({pending} remaining). Open your Cloudflare 24/7 site once to restore login buttons.",
-        "heavy_stopped_restore_cloud": "Sorting stopped. Open your Cloudflare 24/7 site once to restore login buttons.",
+        "heavy_stopped_left_restore_cloud": "Sorting stopped ({pending} remaining). Open your Cloudflare site once to restore login buttons.",
+        "heavy_stopped_restore_cloud": "Sorting stopped. Open your Cloudflare site once to restore login buttons.",
         "heavy_all_done": "✅ All large files sorted!",
-        "heavy_all_done_restore_cloud": "✅ All large files sorted! Open your Cloudflare 24/7 site once to restore login buttons.",
+        "heavy_all_done_restore_cloud": "✅ All large files sorted! Open your Cloudflare site once to restore login buttons.",
         "heavy_progress": "Sorted {done} of {total} ({remaining} remaining)",
         "heavy_bot_compressed": "⚠️ This file was sent compressed! Delete it and resend strictly AS A FILE (Without compression).",
         "heavy_bot_no_match": (
@@ -486,6 +493,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "err_backup_not_found": "Backup file not found.",
         "err_backup_too_small": "File is too small — not a TG SmartCloud database.",
         "err_invalid_backup": "This file is not a valid SQLite database (choose tg_cloud_backup_*.db.gz or .db).",
+        "err_invalid_phone_backup": "Phone backup file is corrupted or has an invalid format.",
         "err_backup_corrupt": "Database file is corrupted (PRAGMA quick_check failed).",
         "err_backup_not_tg": "This is a SQLite database, but not a TG SmartCloud backup (missing items/topics tables).",
         "err_backup_items_cols": "Invalid items table schema (missing columns: {cols}).",

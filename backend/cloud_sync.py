@@ -32,6 +32,7 @@ ALBUMS_BATCH_SIZE = 200
 META_LAST_ITEM_ID = "cloud_sync_last_item_id"
 META_LAST_THUMB_ID = "cloud_sync_last_thumb_id"
 META_LAST_SYNC_TS = "cloud_sync_last_ts"
+META_LAST_PULLED_SEQ = "cloud_sync_last_pulled_seq"
 META_DIRTY_MSG_IDS = "cloud_sync_dirty_msg_ids"
 META_DELETED_MSG_IDS = "cloud_sync_deleted_msg_ids"
 
@@ -220,6 +221,7 @@ class CloudSyncManager:
     def reset_cursor(self) -> None:
         db.set_db_meta(META_LAST_ITEM_ID, "0")
         db.set_db_meta(META_LAST_THUMB_ID, "0")
+        db.set_db_meta(META_LAST_PULLED_SEQ, "0")
         with self._lock:
             self._state["paused_quota"] = False
             self._state["storage_full"] = False
@@ -298,6 +300,70 @@ class CloudSyncManager:
             return
         self.start_sync(auto=True)
 
+    def pull_changes_once(
+        self,
+        http_fn: Callable[..., Dict[str, Any]] = _http_json,
+    ) -> Optional[Dict[str, Any]]:
+        """Pulls any pending smartphone mutations from Cloudflare into local SQLite without running a full push."""
+        cfg = load_config()
+        raw_url = str(cfg.get("cloud_url") or "").strip()
+        token = str(cfg.get("cloud_sync_token") or "").strip()
+        if not raw_url or not token:
+            return None
+        base_url = validate_cloud_url(raw_url)
+        cloud_state = http_fn(f"{base_url}/api/sync/state", token, "GET", None)
+        return self._pull_from_cloud(base_url, token, cloud_state, http_fn)
+
+    def _pull_from_cloud(
+        self,
+        base_url: str,
+        token: str,
+        cloud_state: Dict[str, Any],
+        http_fn: Callable[..., Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        cloud_latest_seq = int(cloud_state.get("latest_seq") or 0)
+        last_pulled_seq = _get_meta_int(META_LAST_PULLED_SEQ)
+        if cloud_latest_seq == 0 and last_pulled_seq > 0:
+            last_pulled_seq = 0
+            db.set_db_meta(META_LAST_PULLED_SEQ, "0")
+
+        server_now = int(cloud_state.get("server_now") or 0)
+        clock_offset = (server_now - int(time.time())) if server_now > 0 else 0
+        total_applied = 0
+        uploaded_from_phone = 0
+
+        while last_pulled_seq < cloud_latest_seq and not self._stop_event.is_set():
+            chg_resp = http_fn(
+                f"{base_url}/api/sync/changes?since_seq={last_pulled_seq}&limit=500",
+                token,
+                "GET",
+                None,
+            )
+            if not isinstance(chg_resp, dict):
+                break
+            res = db.apply_cloud_changes_payload(chg_resp, clock_offset_sec=clock_offset)
+            total_applied += int(res.get("total_applied") or 0)
+            uploaded_from_phone += int(res.get("uploaded_items") or 0)
+            next_seq = int(chg_resp.get("max_seq") or cloud_latest_seq)
+            if next_seq <= last_pulled_seq:
+                last_pulled_seq = cloud_latest_seq
+                db.set_db_meta(META_LAST_PULLED_SEQ, str(last_pulled_seq))
+                break
+            last_pulled_seq = next_seq
+            db.set_db_meta(META_LAST_PULLED_SEQ, str(last_pulled_seq))
+            if not chg_resp.get("has_more"):
+                break
+
+        if uploaded_from_phone > 0:
+            db.pair_live_photos()
+        if total_applied > 0:
+            try:
+                from .bot_client import bot_manager
+                bot_manager.schedule_auto_backup(delay_sec=6.0)
+            except Exception:
+                pass
+        return {"last_pulled_seq": last_pulled_seq, "total_applied": total_applied}
+
     def _run_worker(
         self,
         base_url: str,
@@ -310,8 +376,7 @@ class CloudSyncManager:
         thumbs_total = 0
         try:
             cloud_state = http_fn(f"{base_url}/api/sync/state", token, "GET", None)
-            cloud_max_item = int(cloud_state.get("max_item_id") or 0)
-            cloud_max_thumb = int(cloud_state.get("max_thumb_id") or 0)
+            cloud_last_pc_item = int(cloud_state.get("last_pc_item_id") or 0)
             cloud_item_count = int(cloud_state.get("item_count") or 0)
             has_thumb_count = "thumb_count" in cloud_state
             cloud_thumb_count = int(cloud_state.get("thumb_count") or 0)
@@ -319,22 +384,29 @@ class CloudSyncManager:
             last_item_id = _get_meta_int(META_LAST_ITEM_ID)
             last_thumb_id = _get_meta_int(META_LAST_THUMB_ID)
 
-            # If cloud DB or THUMBS_DB is empty or behind local cursor, reset cursor safely
-            # (server upserts strictly by msg_id, so phone uploads in D1 are never overwritten).
+            # Never compare local SQLite `id` against D1's `MAX(id)` (gaps after local deletes differ from D1 autoincrement).
+            # Reset cursor ONLY when cloud D1 is empty (recreated) or explicitly reports a lower `last_pc_item_id`.
             if cloud_item_count == 0:
                 last_item_id = 0
                 last_thumb_id = 0
                 db.set_db_meta(META_LAST_ITEM_ID, "0")
                 db.set_db_meta(META_LAST_THUMB_ID, "0")
+                db.set_db_meta(META_LAST_PULLED_SEQ, "0")
             else:
-                if last_item_id > cloud_max_item:
-                    last_item_id = 0
-                    db.set_db_meta(META_LAST_ITEM_ID, "0")
-                if (has_thumb_count and cloud_thumb_count == 0 and last_thumb_id > 0) or (
-                    last_item_id == 0 and last_thumb_id > cloud_max_thumb
-                ):
+                if cloud_last_pc_item > 0 and last_item_id > cloud_last_pc_item:
+                    last_item_id = cloud_last_pc_item
+                    db.set_db_meta(META_LAST_ITEM_ID, str(last_item_id))
+                if has_thumb_count and cloud_thumb_count == 0 and last_thumb_id > 0:
                     last_thumb_id = 0
                     db.set_db_meta(META_LAST_THUMB_ID, "0")
+
+            # Phase 0: PULL smartphone changes (likes, tags, albums, purges, phone uploads) into local SQLite FIRST
+            cloud_latest_seq = int(cloud_state.get("latest_seq") or 0)
+            pull_seq = _get_meta_int(META_LAST_PULLED_SEQ)
+            if cloud_latest_seq > pull_seq and not self._stop_event.is_set():
+                self._update(phase="pull", message=bt("cloud_sync_pulling"))
+                pull_res = self._pull_from_cloud(base_url, token, cloud_state, http_fn)
+                pull_seq = int(pull_res.get("last_pulled_seq") or pull_seq)
 
             dirty_msg_ids = _get_meta_msg_id_list(META_DIRTY_MSG_IDS)
             deleted_msg_ids = _get_meta_msg_id_list(META_DELETED_MSG_IDS)
@@ -484,7 +556,7 @@ class CloudSyncManager:
                         f"{base_url}/api/sync/items",
                         token,
                         "POST",
-                        {"items": payload_items},
+                        {"items": payload_items, "pull_seq": pull_seq},
                     )
                     if isinstance(resp, dict) and isinstance(resp.get("id_map"), dict):
                         for k, v in resp["id_map"].items():
@@ -515,18 +587,24 @@ class CloudSyncManager:
                         f"{base_url}/api/sync/items",
                         token,
                         "POST",
-                        {"items": payload_dirty},
+                        {"items": payload_dirty, "pull_seq": pull_seq},
                     )
                     _remove_meta_msg_ids(META_DIRTY_MSG_IDS, dirty_msgs_chunk)
 
             # 3) Albums (only when not stopped and items finished)
-            if (albums or album_items) and not self._stop_event.is_set():
+            deleted_albums, removed_album_items = db.get_cloud_album_deltas()
+            if (albums or album_items or deleted_albums or removed_album_items) and not self._stop_event.is_set():
                 self._update(phase="albums", message=bt("cloud_sync_albums"))
                 http_fn(
                     f"{base_url}/api/sync/albums",
                     token,
                     "POST",
-                    {"albums": albums, "album_items": album_items[:ALBUMS_BATCH_SIZE]},
+                    {
+                        "albums": albums,
+                        "album_items": album_items[:ALBUMS_BATCH_SIZE],
+                        "deleted_albums": deleted_albums,
+                        "removed_album_items": removed_album_items,
+                    },
                 )
                 for i in range(ALBUMS_BATCH_SIZE, len(album_items), ALBUMS_BATCH_SIZE):
                     if self._stop_event.is_set():
@@ -537,6 +615,8 @@ class CloudSyncManager:
                         "POST",
                         {"albums": [], "album_items": album_items[i : i + ALBUMS_BATCH_SIZE]},
                     )
+                if not self._stop_event.is_set():
+                    db.clear_cloud_album_deltas()
 
             # 4) Compressed 400px thumbnails
             storage_full = False
@@ -626,10 +706,16 @@ class CloudSyncManager:
                     last_thumb_id = batch_max_id
                     db.set_db_meta(META_LAST_THUMB_ID, str(last_thumb_id))
 
-            # 5) Finalize on cloud (live video flags + cache clear)
+            # 5) Finalize on cloud (live video flags + cache clear + PC backup timestamp)
             if not self._stop_event.is_set():
                 self._update(phase="finalize", message=bt("cloud_sync_finalize"))
-                http_fn(f"{base_url}/api/sync/finalize", token, "POST", {})
+                pc_bkp_ts = int(load_config().get("last_backup_ts") or 0)
+                http_fn(
+                    f"{base_url}/api/sync/finalize",
+                    token,
+                    "POST",
+                    {"pc_last_backup_ts": pc_bkp_ts} if pc_bkp_ts > 0 else {},
+                )
                 now_ts = int(time.time())
                 db.set_db_meta(META_LAST_SYNC_TS, str(now_ts))
                 if storage_full:
@@ -676,3 +762,27 @@ class CloudSyncManager:
 
 
 cloud_sync_manager = CloudSyncManager()
+
+
+def notify_cloud_heavy_mode(
+    active: bool,
+    ttl_sec: int = 7200,
+    http_fn: Callable[..., Dict[str, Any]] = _http_json,
+) -> Optional[Dict[str, Any]]:
+    """Notifies the connected Cloudflare Worker when desktop >50 MB poller starts/finishes so webhook is paused/restored automatically."""
+    try:
+        cfg = load_config()
+        raw_url = str(cfg.get("cloud_url") or "").strip()
+        token = str(cfg.get("cloud_sync_token") or "").strip()
+        if not raw_url or not token:
+            return None
+        base_url = validate_cloud_url(raw_url)
+        return http_fn(
+            f"{base_url}/api/sync/heavy-mode",
+            token,
+            "POST",
+            {"active": bool(active), "ttl_sec": int(ttl_sec)},
+            timeout=10.0,
+        )
+    except Exception:
+        return None

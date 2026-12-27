@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import ipaddress
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -63,6 +66,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "cloud_owner_phone": "",
     "cloud_owner_tg_id": "",
     "cloud_auto_sync": True,
+    "lan_access_token": "",
 }
 
 _VIRTUAL_ADAPTER_KEYWORDS = (
@@ -159,6 +163,7 @@ def _salvage_corrupt_config(raw_text: str) -> Tuple[Dict[str, Any], bool]:
         ("cloud_sync_token", r'"cloud_sync_token"\s*:\s*"([^"\r\n]*)"'),
         ("cloud_owner_phone", r'"cloud_owner_phone"\s*:\s*"([^"\r\n]*)"'),
         ("cloud_owner_tg_id", r'"cloud_owner_tg_id"\s*:\s*"([^"\r\n]*)"'),
+        ("lan_access_token", r'"lan_access_token"\s*:\s*"([A-Za-z0-9_-]{12,64})"'),
     )
     for key, pat in str_patterns:
         m = re.search(pat, raw_text)
@@ -296,6 +301,69 @@ def update_config(updates: Dict[str, Any]) -> Dict[str, Any]:
         if "bot_token" in updates:
             _CONFIG_CORRUPT_LOCKED = False
         return save_config(cfg)
+
+
+LAN_COOKIE_NAME = "tgsc_lan"
+_EPHEMERAL_LAN_TOKEN: str = secrets.token_urlsafe(12)
+
+
+def get_lan_access_token(persist: bool = False) -> str:
+    """Returns the LAN Wi-Fi QR access token (read-only by default unless persist=True and config.json exists)."""
+    global _EPHEMERAL_LAN_TOKEN
+    with _CONFIG_LOCK:
+        if CONFIG_PATH.exists() or _LAST_GOOD_CONFIG is not None:
+            cfg = load_config()
+            tok = str(cfg.get("lan_access_token") or "").strip()
+            if len(tok) >= 12:
+                return tok
+            if persist and CONFIG_PATH.exists() and not _CONFIG_CORRUPT_LOCKED:
+                if len(_EPHEMERAL_LAN_TOKEN) < 12:
+                    _EPHEMERAL_LAN_TOKEN = secrets.token_urlsafe(12)
+                update_config({"lan_access_token": _EPHEMERAL_LAN_TOKEN})
+                return _EPHEMERAL_LAN_TOKEN
+        if len(_EPHEMERAL_LAN_TOKEN) < 12:
+            _EPHEMERAL_LAN_TOKEN = secrets.token_urlsafe(12)
+        return _EPHEMERAL_LAN_TOKEN
+
+
+def regenerate_lan_access_token() -> str:
+    """Generates and persists a fresh LAN Wi-Fi QR access token, revoking existing phone cookies."""
+    global _EPHEMERAL_LAN_TOKEN
+    with _CONFIG_LOCK:
+        new_tok = secrets.token_urlsafe(12)
+        _EPHEMERAL_LAN_TOKEN = new_tok
+        if CONFIG_PATH.exists() or _LAST_GOOD_CONFIG is not None:
+            update_config({"lan_access_token": new_tok})
+        return new_tok
+
+
+def compute_lan_cookie_value(lan_token: Optional[str] = None) -> str:
+    tok = (lan_token or get_lan_access_token(persist=False)).strip()
+    return hmac.new(tok.encode("utf-8"), b"tgsc-lan-cookie-v1", hashlib.sha256).hexdigest()
+
+
+def verify_lan_token(candidate: str) -> bool:
+    cand = (candidate or "").strip()
+    if len(cand) < 12:
+        return False
+    expected = get_lan_access_token(persist=False)
+    return hmac.compare_digest(cand, expected)
+
+
+def verify_lan_cookie(cookie_val: str) -> bool:
+    cand = (cookie_val or "").strip()
+    if len(cand) != 64:
+        return False
+    expected = compute_lan_cookie_value()
+    return hmac.compare_digest(cand, expected)
+
+
+def build_lan_qr_url(base_url: str, lan_token: Optional[str] = None) -> str:
+    base = (base_url or "").rstrip("/")
+    if not base:
+        return ""
+    tok = (lan_token or get_lan_access_token(persist=False)).strip()
+    return f"{base}/?k={tok}"
 
 
 def format_telegram_link(chat_id: Optional[int], msg_id: Optional[int], topic_id: Optional[int] = None) -> Optional[str]:

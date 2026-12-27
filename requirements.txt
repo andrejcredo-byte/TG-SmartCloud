@@ -4,7 +4,6 @@ Pillow>=10.0.0
 httpx[socks]>=0.27.0,<1.0.0
 certifi
 python-multipart>=0.0.9
-aiofiles>=23.2.1
 qrcode[pil]>=7.4.2
 imageio-ffmpeg
 pillow-heif>=0.16.0; python_version >= "3.10"

@@ -1,4 +1,4 @@
-// Cloud 24/7 phone authentication + owner info card helpers (loaded after app.js).
+// Cloudflare phone authentication + owner info card helpers (loaded after app.js).
 const CLOUD_COUNTRY_DEFS = [
   ["RU", "7"], ["KZ", "7"], ["BY", "375"], ["UA", "380"], ["UZ", "998"],
   ["KG", "996"], ["TJ", "992"], ["AM", "374"], ["AZ", "994"], ["GE", "995"],

@@ -851,6 +851,9 @@ class TGBotManager:
             cfg_updates["last_update_id"] = latest_update_id
         elif latest_update_id and not cfg.get("last_update_id"):
             cfg_updates["last_update_id"] = latest_update_id
+        if not (cfg.get("lan_access_token") or "").strip():
+            from .config import get_lan_access_token
+            cfg_updates["lan_access_token"] = get_lan_access_token(persist=False)
         update_config(cfg_updates)
 
         db.set_db_meta("bot_id", str(bot_id))
@@ -2660,6 +2663,8 @@ class TGBotManager:
             if wh_url:
                 if switch_from_webhook:
                     _log_event(f"Heavy prepare: temporarily clearing active webhook ({wh_url}) at user request.")
+                    from . import cloud_sync
+                    await asyncio.to_thread(cloud_sync.notify_cloud_heavy_mode, True, 7200)
                     await self._call(token, "deleteWebhook", {"drop_pending_updates": False}, timeout=15.0)
                     self.heavy_state["webhook_conflict"] = False
                     self.heavy_state["webhook_detached"] = True
@@ -2811,6 +2816,11 @@ class TGBotManager:
                 pass
         pending = len(db.list_heavy_pending())
         detached = bool(self.heavy_state.get("webhook_detached"))
+        if detached:
+            from . import cloud_sync
+            hm_res = await asyncio.to_thread(cloud_sync.notify_cloud_heavy_mode, False)
+            if isinstance(hm_res, dict) and hm_res.get("webhook_restored"):
+                detached = False
         self.heavy_state["running"] = False
         self.heavy_state["pending"] = pending
         self.heavy_state["topic_title"] = self.get_active_heavy_topic_title()
@@ -2865,6 +2875,11 @@ class TGBotManager:
                 self.heavy_state["pending"] = len(pending_rows)
                 if not pending_rows:
                     detached = bool(self.heavy_state.get("webhook_detached"))
+                    if detached:
+                        from . import cloud_sync
+                        hm_res = await asyncio.to_thread(cloud_sync.notify_cloud_heavy_mode, False)
+                        if isinstance(hm_res, dict) and hm_res.get("webhook_restored"):
+                            detached = False
                     tg_done_text = (
                         bt("heavy_all_done") + "\n" + bt("heavy_restore_cloud_note")
                         if detached

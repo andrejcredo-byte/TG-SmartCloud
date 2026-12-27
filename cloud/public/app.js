@@ -358,6 +358,9 @@ async function api(url, options = {}) {
     try {
       const data = await res.json();
       msg = formatApiErrorDetail(data.detail || data.error, msg);
+      if (res.status === 401 && data && data.lan_locked && url !== "/api/status") {
+        refreshStatus().catch(() => {});
+      }
     } catch (_) {}
     throw new Error(msg);
   }
@@ -608,7 +611,7 @@ function updateToolsAndLocalUI(data) {
           updateBannerUI(fresh.upload, fresh.heavy);
         }).catch(() => {});
       }
-    } else {
+    } else if (!data.lan_locked) {
       // First-run: sync auto-detected browser language to backend silently
       fetch("/api/language", {
         method: "POST",
@@ -618,26 +621,38 @@ function updateToolsAndLocalUI(data) {
     }
   }
   state.cloudMode = Boolean(data.cloud_mode);
+  state.lanLocked = !state.cloudMode && Boolean(data.lan_locked);
   state.isLocalClient = !state.cloudMode && Boolean(data.is_local_client);
   state.hostPlatform = String(data.platform || state.hostPlatform || "");
   state.lanUrl = data.lan_url || "";
   state.lanIps = Array.isArray(data.lan_ips) ? data.lan_ips : (state.lanUrl ? [state.lanUrl] : []);
   state.mdnsUrl = data.mdns_url || "";
 
+  if ($("authLanLockedPane")) $("authLanLockedPane").classList.toggle("hidden", !state.lanLocked);
   if ($("authCloudPane")) $("authCloudPane").classList.toggle("hidden", !state.cloudMode);
-  if ($("authBotPane")) $("authBotPane").classList.toggle("hidden", state.cloudMode);
+  if ($("authBotPane")) $("authBotPane").classList.toggle("hidden", state.cloudMode || state.lanLocked);
   if ($("logoutBtn")) $("logoutBtn").textContent = state.cloudMode ? t("nav.signOut") : t("nav.switchBot");
   if ($("menuLogoutBtn")) $("menuLogoutBtn").classList.toggle("hidden", !state.cloudMode);
   if ($("openQrBtn")) $("openQrBtn").title = state.cloudMode ? t("topbar.phoneTitleCloud") : t("topbar.phoneTitle");
   if ($("menuQrBtnLabel")) $("menuQrBtnLabel").textContent = state.cloudMode ? t("mobile.phoneBtn") : t("mobile.phoneBtnLocal");
-  if ($("backupFooterStatus")) $("backupFooterStatus").classList.toggle("hidden", state.cloudMode);
-  if ($("mobileBackupStatus")) $("mobileBackupStatus").classList.toggle("hidden", state.cloudMode);
-  if ($("menuBackupCacheBtn")) $("menuBackupCacheBtn").classList.toggle("hidden", state.cloudMode);
+  if ($("backupFooterStatus")) $("backupFooterStatus").classList.remove("hidden");
+  if ($("mobileBackupStatus")) $("mobileBackupStatus").classList.remove("hidden");
+  if ($("menuBackupCacheBtn")) $("menuBackupCacheBtn").classList.remove("hidden");
+  if ($("clearVideoCacheBtn")) $("clearVideoCacheBtn").classList.toggle("hidden", state.cloudMode);
+  if ($("cacheSizeText")) $("cacheSizeText").classList.toggle("hidden", state.cloudMode);
+  if ($("backupModalTitle")) $("backupModalTitle").textContent = state.cloudMode ? t("backup.titleCloud") : t("backup.title");
+  if ($("backupDbBtn") && !$("backupDbBtn").disabled) {
+    $("backupDbBtn").textContent = state.cloudMode ? t("backup.nowBtnCloud") : t("backup.nowBtn");
+  }
+  if ($("backupModalHint")) {
+    $("backupModalHint").innerHTML = state.cloudMode ? t("backup.hintCloud") : t("backup.hint");
+  }
   if ($("emptyMainDesc")) $("emptyMainDesc").textContent = state.cloudMode ? t("empty.mainDescCloud") : t("empty.mainDesc");
   if ($("trashInfoText")) $("trashInfoText").innerHTML = state.cloudMode ? t("trash.infoCloud") : t("trash.info");
   if ($("similarSearchDesc")) $("similarSearchDesc").textContent = state.cloudMode ? t("sim.searchingDescCloud") : t("sim.searchingDesc");
 
   if ($("openInboxFolderBtn")) $("openInboxFolderBtn").classList.toggle("hidden", !state.isLocalClient);
+  if ($("regenLanKeyBtn")) $("regenLanKeyBtn").classList.toggle("hidden", !state.isLocalClient);
   if ($("qrTabMdnsBtn")) $("qrTabMdnsBtn").classList.toggle("hidden", state.cloudMode || !state.mdnsUrl);
   if ($("qrTabCloudBtn")) $("qrTabCloudBtn").classList.toggle("hidden", !state.isLocalClient);
 
@@ -812,8 +827,8 @@ async function refreshStatus() {
   $("appShell").classList.remove("hidden");
   if (!state.selectMode) $("mobileNav").classList.remove("hidden");
 
-  if ($("wifiNoticeBanner") && !state.cloudMode && !safeLocalGet("tg_wifi_notice_seen")) {
-    $("wifiNoticeBanner").classList.remove("hidden");
+  if ($("wifiNoticeBanner")) {
+    $("wifiNoticeBanner").classList.add("hidden");
   }
 
   const u = auth.user || {};
@@ -5350,12 +5365,17 @@ function triggerRestoreBackupPicker() {
   input.click();
 }
 
-async function restoreBackupFile(file) {
-  if (!file) return;
+async function restoreBackupFile(fileOrFiles) {
+  const files = Array.isArray(fileOrFiles)
+    ? fileOrFiles.filter(Boolean)
+    : (fileOrFiles && typeof fileOrFiles.length === "number" ? Array.from(fileOrFiles) : (fileOrFiles ? [fileOrFiles] : []));
+  if (!files.length) return;
+  const hasSqliteFile = files.some((f) => !/\.json(\.gz)?$/i.test(String(f.name || "")));
   const currentTotal = Number((state.stats && state.stats.total_items) || 0);
-  if (currentTotal > 0) {
+  if (currentTotal > 0 && hasSqliteFile) {
+    const fileLabel = files.map((f) => f.name).join(" + ");
     const ok = await uiConfirm(
-      t("backup.restoreConfirm", { count: currentTotal, file: file.name }),
+      t("backup.restoreConfirm", { count: currentTotal, file: fileLabel }),
       { title: t("backup.restoreTitle"), confirmText: t("backup.restoreConfirmBtn"), danger: true }
     );
     if (!ok) return;
@@ -5367,13 +5387,19 @@ async function restoreBackupFile(file) {
   showToast(t("backup.restoringToast"), 5000);
   try {
     const fd = new FormData();
-    fd.append("file", file);
+    if (files.length === 1) {
+      fd.append("file", files[0]);
+    } else {
+      for (const f of files) fd.append("files", f);
+    }
     const res = await api("/api/backup/restore", { method: "POST", body: fd });
     if ($("backupModal")) $("backupModal").classList.add("hidden");
     if ($("uploadModal")) $("uploadModal").classList.add("hidden");
     updateBackupStatusUI(res.last_backup_ts, res.backup_telegram_url);
     if (res.warning) {
       showToast(t("backup.restoredWarn", { count: res.restored_items || 0, warn: res.warning }), 9000);
+    } else if (!hasSqliteFile && res.phone_changes_applied !== undefined) {
+      showToast(t("backup.phoneAppliedOk", { applied: res.phone_changes_applied || 0, count: res.restored_items || 0 }), 5500);
     } else {
       showToast(t("backup.restoredOk", { count: res.restored_items || 0 }), 5000);
     }
@@ -5594,7 +5620,11 @@ function updateQrModalView() {
   }
   if (ipPickerWrap && ipSelect) {
     if (ips.length > 1) {
-      ipSelect.innerHTML = ips.map((u) => `<option value="${escapeHtml(u)}">${escapeHtml(u)}</option>`).join("");
+      ipSelect.innerHTML = ips.map((u) => {
+        let label = u;
+        try { label = `http://${new URL(u).host}`; } catch (_) {}
+        return `<option value="${escapeHtml(u)}">${escapeHtml(label)}</option>`;
+      }).join("");
       ipSelect.value = state.qrSelectedIp;
       ipPickerWrap.classList.remove("hidden");
     } else {
@@ -6074,16 +6104,18 @@ function bindEvents() {
   }
 
   $("backupDbBtn").onclick = async () => {
-    const btn = $("backupDbBtn"), prev = t("backup.nowBtn");
+    const defaultLabel = state.cloudMode ? t("backup.nowBtnCloud") : t("backup.nowBtn");
+    const btn = $("backupDbBtn");
     btn.textContent = t("backup.savingBtn"); btn.disabled = true;
     try {
       const res = await api("/api/backup", { method: "POST" });
       if (res && (res.last_backup_ts || res.backup_telegram_url !== undefined)) {
         updateBackupStatusUI(res.last_backup_ts ?? state.lastBackupTs, res.backup_telegram_url);
       }
-      btn.textContent = t("backup.doneBtn", { file: res.filename });
-      setTimeout(() => { btn.textContent = t("backup.nowBtn"); }, 2500);
-    } catch (e) { showToast(e.message, 5000); btn.textContent = prev; }
+      const bkpFile = (res && (res.filename || res.backup_name)) || "Backup";
+      btn.textContent = t("backup.doneBtn", { file: bkpFile });
+      setTimeout(() => { btn.textContent = state.cloudMode ? t("backup.nowBtnCloud") : t("backup.nowBtn"); }, 2500);
+    } catch (e) { showToast(e.message, 5000); btn.textContent = defaultLabel; }
     finally { btn.disabled = false; }
   };
   if ($("restoreDbBtn")) {
@@ -6091,8 +6123,8 @@ function bindEvents() {
   }
   if ($("restoreBackupInput")) {
     $("restoreBackupInput").onchange = (e) => {
-      const file = e.target && e.target.files && e.target.files[0];
-      if (file) restoreBackupFile(file);
+      const files = e.target && e.target.files;
+      if (files && files.length) restoreBackupFile(files);
     };
   }
 
@@ -6155,6 +6187,28 @@ function bindEvents() {
   }
   if ($("qrTabCloudBtn")) {
     $("qrTabCloudBtn").onclick = () => { state.qrMode = "cloud"; updateQrModalView(); };
+  }
+  if ($("copyLanUrlBtn")) {
+    $("copyLanUrlBtn").onclick = () => copyFieldText($("lanUrlText")?.textContent || "");
+  }
+  if ($("regenLanKeyBtn")) {
+    $("regenLanKeyBtn").onclick = async () => {
+      const ok = await uiConfirm(t("qr.regenConfirm"), { danger: true });
+      if (!ok) return;
+      try {
+        const res = await api("/api/lan/regenerate-key", { method: "POST", body: "{}" });
+        if (res && res.ok) {
+          state.lanUrl = res.lan_url || "";
+          state.lanIps = Array.isArray(res.lan_ips) ? res.lan_ips : (state.lanUrl ? [state.lanUrl] : []);
+          state.mdnsUrl = res.mdns_url || "";
+          state.qrSelectedIp = state.lanIps[0] || state.lanUrl || "";
+          updateQrModalView();
+          showToast(t("qr.keyRegened"));
+        }
+      } catch (e) {
+        showToast(e.message || "Error");
+      }
+    };
   }
   if ($("cfToggleBotTokenBtn")) {
     $("cfToggleBotTokenBtn").onclick = () => {

@@ -29,7 +29,7 @@ from urllib.parse import quote, urlparse
 
 import qrcode
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -51,6 +51,7 @@ from .bot_client import (
 from .config import (
     INBOX_DIR,
     HEAVY_DIR,
+    LAN_COOKIE_NAME,
     OLD_DB_DIR,
     SUPPORTED_EXTS,
     THUMBS_DIR,
@@ -58,15 +59,21 @@ from .config import (
     UPLOADED_DIR,
     VIDEO_CACHE_DIR,
     WEB_DIR,
+    build_lan_qr_url,
+    compute_lan_cookie_value,
     ensure_directories,
     format_telegram_link,
     format_telegram_topic_link,
     get_install_location_warning,
+    get_lan_access_token,
     get_local_ip,
     get_local_ips,
     get_mdns_hostname,
     load_config,
+    regenerate_lan_access_token,
     update_config,
+    verify_lan_cookie,
+    verify_lan_token,
 )
 
 _watcher_task: Optional[asyncio.Task] = None
@@ -185,12 +192,24 @@ async def _background_maintenance_loop() -> None:
         await asyncio.to_thread(db.pair_live_photos)
         auth = await bot_manager.get_auth_status()
         if auth.get("authorized"):
+            cfg_boot = load_config()
+            cloud_configured = bool(
+                str(cfg_boot.get("cloud_url") or "").strip()
+                and str(cfg_boot.get("cloud_sync_token") or "").strip()
+            )
+            cloud_pull_ok = True
+            if cloud_configured:
+                try:
+                    await asyncio.to_thread(cloud_sync.cloud_sync_manager.pull_changes_once)
+                except Exception as pull_err:
+                    cloud_pull_ok = False
+                    _log_event(f"Boot cloud pull skipped (offline/error): {pull_err}")
             res = await bot_manager.purge_trash_items(older_than_hours=db.TRASH_RETENTION_HOURS)
             last_trash_check = time.monotonic()
-            removed = await bot_manager.cleanup_empty_month_topics()
+            # Never delete empty month topics on PC while a configured Cloudflare site could not be queried
+            removed = await bot_manager.cleanup_empty_month_topics() if cloud_pull_ok else 0
             if res.get("purged") or removed:
                 _invalidate_cache_stats()
-            cfg_boot = load_config()
             if (
                 (db.get_stats().get("total_items", 0) > 0 or cfg_boot.get("last_backup_ts"))
                 and db.get_db_change_signature() != (cfg_boot.get("last_backup_sig") or "")
@@ -374,9 +393,44 @@ async def csrf_origin_guard(request: Request, call_next):
                             status_code=403,
                             content={"detail": bt("csrf_origin")},
                         )
+
+        req_path = request.url.path or "/"
+        if (
+            req_path.startswith("/api/")
+            and req_path not in ("/api/ping", "/api/status")
+            and not _is_local_only_api_path(req_path)
+            and not _has_lan_access(request)
+        ):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": bt("lan_qr_required"), "lan_locked": True},
+            )
         return await call_next(request)
     finally:
         reset_request_lang(lang_token)
+
+
+_LOCAL_ONLY_EXACT_PATHS = {
+    "/api/auth/bot-connect",
+    "/api/auth/logout",
+    "/api/open-folder",
+    "/api/pick-folder",
+    "/api/backup/restore",
+    "/api/trash/purge",
+    "/api/inbox/upload",
+    "/api/folder/upload",
+    "/api/lan/regenerate-key",
+}
+_LOCAL_ONLY_PREFIXES = (
+    "/api/heavy/",
+    "/api/cloud/",
+)
+
+
+def _is_local_only_api_path(path: str) -> bool:
+    if path in _LOCAL_ONLY_EXACT_PATHS:
+        return True
+    return any(path.startswith(pref) for pref in _LOCAL_ONLY_PREFIXES)
 
 
 def _is_local_request(request: Request) -> bool:
@@ -384,6 +438,13 @@ def _is_local_request(request: Request) -> bool:
     if host not in ("127.0.0.1", "::1", "localhost", "testclient"):
         return False
     return _is_loopback_host_header(request.headers.get("host") or "", host)
+
+
+def _has_lan_access(request: Request) -> bool:
+    if _is_local_request(request):
+        return True
+    cookie_val = request.cookies.get(LAN_COOKIE_NAME) or ""
+    return verify_lan_cookie(cookie_val)
 
 
 def _require_local_request(request: Request, action_key: str = "action_default") -> None:
@@ -447,6 +508,27 @@ async def api_ping() -> Dict[str, Any]:
 
 @app.get("/api/status")
 async def api_status(request: Request) -> Dict[str, Any]:
+    is_local = _is_local_request(request)
+    has_lan = _has_lan_access(request)
+    if not has_lan:
+        cfg = load_config()
+        return {
+            "app_name": "TG SmartCloud",
+            "language": cfg.get("language") or "",
+            "lan_locked": True,
+            "auth": {"authorized": False},
+            "platform": sys.platform,
+            "is_local_client": False,
+            "inbox_path": "",
+            "uploaded_path": "",
+            "heavy_files_path": "",
+            "lan_url": "",
+            "lan_ips": [],
+            "mdns_url": None,
+            "port": int(cfg.get("port", 8765)),
+            "install_warning": None,
+        }
+
     auth = await bot_manager.get_auth_status()
     cfg = load_config()
     lan_ips, mdns_host, inbox_files, heavy_summary, cache_stats, stats, backup_tg_url = await asyncio.gather(
@@ -460,17 +542,17 @@ async def api_status(request: Request) -> Dict[str, Any]:
     )
     ip = lan_ips[0] if lan_ips else "127.0.0.1"
     port = int(cfg.get("port", 8765))
-    mdns_url = f"http://{mdns_host}:{port}" if mdns_host else None
+    lan_tok = get_lan_access_token(persist=False)
+    mdns_url = build_lan_qr_url(f"http://{mdns_host}:{port}", lan_tok) if mdns_host else None
 
     heavy_info = dict(bot_manager.heavy_state)
     heavy_info["topic_title"] = bot_manager.get_active_heavy_topic_title()
     heavy_info.update(heavy_summary)
 
-    is_local = _is_local_request(request)
-
     return {
         "app_name": "TG SmartCloud",
         "language": cfg.get("language") or "",
+        "lan_locked": False,
         "auth": auth,
         "platform": sys.platform,
         "is_local_client": is_local,
@@ -484,8 +566,8 @@ async def api_status(request: Request) -> Dict[str, Any]:
         "inbox_path": str(INBOX_DIR) if is_local else "",
         "uploaded_path": str(UPLOADED_DIR) if is_local else "",
         "heavy_files_path": str(HEAVY_DIR) if is_local else "",
-        "lan_url": f"http://{ip}:{port}",
-        "lan_ips": [f"http://{cand}:{port}" for cand in lan_ips],
+        "lan_url": build_lan_qr_url(f"http://{ip}:{port}", lan_tok),
+        "lan_ips": [build_lan_qr_url(f"http://{cand}:{port}", lan_tok) for cand in lan_ips],
         "mdns_url": mdns_url,
         "port": port,
         "install_warning": get_install_location_warning() if is_local else None,
@@ -781,7 +863,11 @@ _BACKUP_NAME_TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})_(\d{2}-\d{2})")
 
 
 @app.post("/api/backup/restore")
-async def api_restore_backup(request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
+async def api_restore_backup(
+    request: Request,
+    file: Optional[UploadFile] = File(default=None),
+    files: Optional[List[UploadFile]] = File(default=None),
+) -> Dict[str, Any]:
     _require_local_request(request, "action_restore")
     if (
         bot_manager.upload_state.get("running")
@@ -793,75 +879,121 @@ async def api_restore_backup(request: Request, file: UploadFile = File(...)) -> 
             detail=bt("err_restore_busy"),
         )
 
+    incoming_uploads: List[UploadFile] = []
+    if file is not None:
+        incoming_uploads.append(file)
+    if files:
+        for uf in files:
+            if uf is not None and uf not in incoming_uploads:
+                incoming_uploads.append(uf)
+    if not incoming_uploads:
+        raise HTTPException(status_code=400, detail=bt("err_empty_upload"))
+
     bot_manager.cancel_auto_backup()
     ensure_directories()
-    safe_name = sanitize_filename(file.filename, fallback="backup.db.gz")
     req_tmp_dir = Path(tempfile.mkdtemp(prefix="restore_", dir=str(TMP_UPLOADS_DIR)))
     try:
-        raw_path = req_tmp_dir / safe_name
-        total_written = 0
-        try:
-            with raw_path.open("wb") as out:
-                while True:
-                    chunk = await file.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    total_written += len(chunk)
-                    if total_written > MAX_BACKUP_UPLOAD_BYTES:
-                        raise HTTPException(status_code=413, detail=bt("err_backup_too_big"))
-                    out.write(chunk)
-        finally:
-            await file.close()
+        sqlite_candidates: List[Tuple[str, Path]] = []
+        phone_json_payloads: List[Tuple[str, Dict[str, Any]]] = []
 
-        if total_written == 0:
-            raise HTTPException(status_code=400, detail=bt("err_empty_upload"))
-
-        with raw_path.open("rb") as f:
-            magic = f.read(2)
-
-        candidate_db = raw_path
-        if magic == b"\x1f\x8b":
-            candidate_db = req_tmp_dir / "restored.db"
-
-            def _decompress() -> None:
-                written = 0
-                with gzip.open(raw_path, "rb") as src, candidate_db.open("wb") as dst:
+        for idx, up in enumerate(incoming_uploads):
+            safe_name = sanitize_filename(up.filename, fallback=f"backup_{idx}.db.gz")
+            raw_path = req_tmp_dir / f"{idx}_{safe_name}"
+            total_written = 0
+            try:
+                with raw_path.open("wb") as out:
                     while True:
-                        buf = src.read(1024 * 1024)
-                        if not buf:
+                        chunk = await up.read(1024 * 1024)
+                        if not chunk:
                             break
-                        written += len(buf)
-                        if written > MAX_BACKUP_UNCOMPRESSED_BYTES:
-                            raise ValueError(bt("err_backup_unpacked_big"))
-                        dst.write(buf)
+                        total_written += len(chunk)
+                        if total_written > MAX_BACKUP_UPLOAD_BYTES:
+                            raise HTTPException(status_code=413, detail=bt("err_backup_too_big"))
+                        out.write(chunk)
+            finally:
+                await up.close()
 
+            if total_written == 0:
+                raise HTTPException(status_code=400, detail=bt("err_empty_upload"))
+
+            with raw_path.open("rb") as f:
+                magic = f.read(2)
+
+            unpacked_path = raw_path
+            if magic == b"\x1f\x8b":
+                unpacked_path = req_tmp_dir / f"unpacked_{idx}.bin"
+
+                def _decompress(src_p: Path = raw_path, dst_p: Path = unpacked_path) -> None:
+                    written = 0
+                    with gzip.open(src_p, "rb") as src, dst_p.open("wb") as dst:
+                        while True:
+                            buf = src.read(1024 * 1024)
+                            if not buf:
+                                break
+                            written += len(buf)
+                            if written > MAX_BACKUP_UNCOMPRESSED_BYTES:
+                                raise ValueError(bt("err_backup_unpacked_big"))
+                            dst.write(buf)
+
+                try:
+                    await asyncio.to_thread(_decompress)
+                except ValueError as e:
+                    raise HTTPException(status_code=413, detail=str(e))
+                except (gzip.BadGzipFile, EOFError, zlib.error):
+                    raise HTTPException(status_code=400, detail=bt("err_backup_bad_gzip"))
+                except OSError as e:
+                    raise HTTPException(status_code=400, detail=bt("err_backup_unpack", err=e))
+
+            with unpacked_path.open("rb") as f:
+                head = f.read(64).lstrip()
+
+            if head.startswith(b"{") or safe_name.lower().endswith((".json", ".json.gz")):
+                try:
+                    parsed_json = json.loads(unpacked_path.read_text(encoding="utf-8"))
+                except Exception:
+                    raise HTTPException(status_code=400, detail=bt("err_invalid_phone_backup"))
+                if not isinstance(parsed_json, dict) or parsed_json.get("format") != "tg_smartcloud_phone_backup":
+                    raise HTTPException(status_code=400, detail=bt("err_invalid_phone_backup"))
+                phone_json_payloads.append((safe_name, parsed_json))
+            else:
+                sqlite_candidates.append((safe_name, unpacked_path))
+
+        res: Optional[Dict[str, Any]] = None
+        primary_safe_name = ""
+        if sqlite_candidates:
+            primary_safe_name, candidate_db = sqlite_candidates[0]
             try:
-                await asyncio.to_thread(_decompress)
+                res = await asyncio.to_thread(db.restore_database_safely, candidate_db, OLD_DB_DIR)
             except ValueError as e:
-                raise HTTPException(status_code=413, detail=str(e))
-            except (gzip.BadGzipFile, EOFError, zlib.error):
-                raise HTTPException(status_code=400, detail=bt("err_backup_bad_gzip"))
-            except OSError as e:
-                raise HTTPException(status_code=400, detail=bt("err_backup_unpack", err=e))
+                raise HTTPException(status_code=400, detail=str(e))
 
-        try:
-            res = await asyncio.to_thread(db.restore_database_safely, candidate_db, OLD_DB_DIR)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+            # Clear cached video files so old msg_ids never collide with restored DB
+            for vp in VIDEO_CACHE_DIR.glob("*"):
+                try:
+                    if vp.is_file():
+                        vp.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
-        # Clear cached video files so old msg_ids never collide with restored DB
-        for vp in VIDEO_CACHE_DIR.glob("*"):
-            try:
-                if vp.is_file():
-                    vp.unlink(missing_ok=True)
-            except OSError:
-                pass
+        phone_applied_total = 0
+        for p_name, p_payload in phone_json_payloads:
+            if not primary_safe_name:
+                primary_safe_name = p_name
+            applied = await asyncio.to_thread(db.apply_cloud_changes_payload, p_payload)
+            phone_applied_total += int(applied.get("total_applied") or 0)
+            max_seq = int(p_payload.get("max_seq") or 0)
+            if max_seq > 0:
+                cur_seq = int(db.get_db_meta("cloud_sync_last_pulled_seq") or 0)
+                if max_seq > cur_seq:
+                    db.set_db_meta("cloud_sync_last_pulled_seq", str(max_seq))
+        if phone_json_payloads:
+            await asyncio.to_thread(db.pair_live_photos)
 
         cfg = load_config()
         cur_bot_id = cfg.get("bot_id")
         cur_chat_id = cfg.get("bot_chat_id")
-        bkp_bot_id = res.get("backup_bot_id")
-        bkp_chat_id = res.get("backup_chat_id")
+        bkp_bot_id = res.get("backup_bot_id") if res else None
+        bkp_chat_id = res.get("backup_chat_id") if res else (phone_json_payloads[0][1].get("chat_id") if phone_json_payloads else None)
         bot_mismatch = bool(cur_bot_id and bkp_bot_id and str(cur_bot_id) != str(bkp_bot_id))
         chat_mismatch = bool(cur_chat_id and bkp_chat_id and str(cur_chat_id) != str(bkp_chat_id))
         warning: Optional[str] = None
@@ -879,11 +1011,12 @@ async def api_restore_backup(request: Request, file: UploadFile = File(...)) -> 
         )
         cfg_updates: Dict[str, Any] = {
             "last_backup_sig": db.get_db_change_signature(),
-            "backup_msg_ids": [],
             "backup_topic_id": restored_bkp_tid,
             "backup_telegram_url": restored_bkp_url or "",
         }
-        m_ts = _BACKUP_NAME_TS_RE.search(safe_name)
+        if res is not None:
+            cfg_updates["backup_msg_ids"] = []
+        m_ts = _BACKUP_NAME_TS_RE.search(primary_safe_name)
         if m_ts:
             try:
                 parsed_dt = datetime.strptime(f"{m_ts.group(1)} {m_ts.group(2)}", "%Y-%m-%d %H-%M")
@@ -894,13 +1027,17 @@ async def api_restore_backup(request: Request, file: UploadFile = File(...)) -> 
         bot_manager.heavy_state["topic_title"] = bot_manager.get_active_heavy_topic_title()
         backup_url = restored_bkp_url
         _invalidate_cache_stats()
+        if phone_applied_total > 0:
+            bot_manager.schedule_auto_backup(delay_sec=5.0)
 
+        stats_now = await asyncio.to_thread(db.get_stats)
         return {
             "ok": True,
-            "restored_items": res["restored_items"],
-            "restored_all_items": res["restored_all_items"],
-            "restored_topics": res["restored_topics"],
-            "archived_db": res["archived"],
+            "restored_items": res["restored_items"] if res else int(stats_now.get("total_items") or 0),
+            "restored_all_items": res["restored_all_items"] if res else db.get_total_items_including_trash(),
+            "restored_topics": res["restored_topics"] if res else len(db.get_topics_with_counts()),
+            "archived_db": res["archived"] if res else None,
+            "phone_changes_applied": phone_applied_total,
             "last_backup_ts": updated_cfg.get("last_backup_ts"),
             "backup_telegram_url": backup_url,
             "bot_mismatch": bot_mismatch,
@@ -1909,19 +2046,44 @@ async def api_qr(
     port = int(cfg.get("port", 8765))
     lan_ips = get_local_ips()
     mdns_host = get_mdns_hostname()
+    lan_tok = get_lan_access_token(persist=True)
 
     if mode == "mdns" and mdns_host:
-        url = f"http://{mdns_host}:{port}"
+        base_url = f"http://{mdns_host}:{port}"
     elif ip and ip in lan_ips:
-        url = f"http://{ip}:{port}"
+        base_url = f"http://{ip}:{port}"
     else:
         primary_ip = lan_ips[0] if lan_ips else get_local_ip()
-        url = f"http://{primary_ip}:{port}"
+        base_url = f"http://{primary_ip}:{port}"
 
+    url = build_lan_qr_url(base_url, lan_tok)
     img = qrcode.make(url)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
-    return Response(content=buf.getvalue(), media_type="image/png")
+    return Response(
+        content=buf.getvalue(),
+        media_type="image/png",
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@app.post("/api/lan/regenerate-key")
+async def api_lan_regenerate_key(request: Request) -> Dict[str, Any]:
+    _require_local_request(request, "action_regen_qr")
+    cfg = load_config()
+    port = int(cfg.get("port", 8765))
+    lan_ips, mdns_host = await asyncio.gather(
+        asyncio.to_thread(get_local_ips),
+        asyncio.to_thread(get_mdns_hostname),
+    )
+    new_tok = await asyncio.to_thread(regenerate_lan_access_token)
+    ip = lan_ips[0] if lan_ips else "127.0.0.1"
+    return {
+        "ok": True,
+        "lan_url": build_lan_qr_url(f"http://{ip}:{port}", new_tok),
+        "lan_ips": [build_lan_qr_url(f"http://{cand}:{port}", new_tok) for cand in lan_ips],
+        "mdns_url": build_lan_qr_url(f"http://{mdns_host}:{port}", new_tok) if mdns_host else None,
+    }
 
 
 # Public GitHub URL of the TG SmartCloud repository (cloud/ subdirectory is used by the Deploy to Cloudflare button).
@@ -2071,7 +2233,18 @@ async def serve_favicon_32() -> FileResponse:
 
 
 @app.get("/manifest.json")
-async def serve_manifest() -> FileResponse:
+async def serve_manifest(request: Request) -> Response:
+    if not _is_local_request(request) and _has_lan_access(request):
+        try:
+            data = json.loads((WEB_DIR / "manifest.json").read_text(encoding="utf-8"))
+            data["start_url"] = f"/?k={get_lan_access_token(persist=False)}"
+            return JSONResponse(
+                content=data,
+                media_type="application/manifest+json",
+                headers={"Cache-Control": "private, no-store"},
+            )
+        except Exception:
+            pass
     return FileResponse(WEB_DIR / "manifest.json", media_type="application/manifest+json")
 
 
@@ -2087,5 +2260,21 @@ async def serve_favicon() -> FileResponse:
 
 
 @app.get("/")
-async def serve_index() -> FileResponse:
+async def serve_index(request: Request) -> Response:
+    qr_key = (request.query_params.get("k") or "").strip()
+    if qr_key:
+        resp = RedirectResponse(url="/", status_code=302, headers={"Cache-Control": "no-store"})
+        if verify_lan_token(qr_key):
+            tok = get_lan_access_token(persist=True)
+            resp.set_cookie(
+                key=LAN_COOKIE_NAME,
+                value=compute_lan_cookie_value(tok),
+                max_age=365 * 86400,
+                path="/",
+                httponly=True,
+                samesite="lax",
+            )
+        else:
+            resp.delete_cookie(key=LAN_COOKIE_NAME, path="/")
+        return resp
     return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})

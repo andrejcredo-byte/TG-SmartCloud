@@ -22,7 +22,7 @@
   <a href="#-quick-start">Install (Mac / Windows)</a> •
   <a href="#-2-minute-telegram-setup">Telegram Setup</a> •
   <a href="#-guides--faq">Guides &amp; FAQ</a> •
-  <a href="#%EF%B8%8F-optional-final-step-personal-247-site-on-cloudflare">Cloudflare 24/7</a>
+  <a href="#%EF%B8%8F-optional-final-step-personal-site-on-cloudflare">Cloudflare</a>
 </p>
 
 </div>
@@ -51,11 +51,11 @@
 - **Auto-organized Telegram folders:** monthly topics (`2025 — December`), dedicated `Screenshots` topic, or **keep your computer folders as matching Albums & Telegram topics** (ideal for old archives like `2014 Turkey`, `2016 Wedding`), plus automatic cleanup of empty folders.
 - **Apple Liquid Glass interface (RU / EN):** two gallery layouts (**By Day | Grid** — continuous iPhone-style feed with smooth `1–10×` pinch-to-zoom on mobile and a live scroll date), year filter, Favorites, Albums (manage via long-press on mobile and right-click on desktop), `#hashtags`, search by filename, date, camera, and tags, with instant `RU | EN` switching on the login screen and inside the app.
 - **Smart views:** **On This Day** Stories, **Places** map with smart clustering (no API keys), **Similar / Duplicates** finder (*Duplicates / Bursts / Similar* + screenshot toggle), and a 24-hour **Recently Deleted** Trash.
-- **Phone access over Wi-Fi** via QR code (plus optional **Cloudflare 24/7** below for access anywhere).
+- **Phone access over Wi-Fi** via QR code (plus optional **Cloudflare** site below for access anywhere).
 - **2-click launch** with no Docker or complex setup (`Start-Mac.command` on Mac, `Start-Windows.bat` on Windows).
 
 > [!NOTE]
-> **100% local and private:** the app runs only on your own computer, with no third-party servers or subscriptions. The only external requests go directly to official `api.telegram.org` (to your own bot) and OSM/Esri map tiles **only** when you open the Places tab (your photos are never sent to any map server). *(The optional Cloudflare 24/7 site at the end of this guide is only enabled if you choose to deploy it to your own account.)*
+> **100% local and private:** the app runs only on your own computer, with no third-party servers or subscriptions. The only external requests go directly to official `api.telegram.org` (to your own bot) and OSM/Esri map tiles **only** when you open the Places tab (your photos are never sent to any map server). *(The optional Cloudflare site at the end of this guide is only enabled if you choose to deploy it to your own account.)*
 
 ---
 
@@ -69,7 +69,7 @@
 > [!WARNING]
 > - **Move the `TG-SmartCloud` folder out of Downloads and keep it safe!** Extract it to a permanent local folder (`~/TG-SmartCloud` on Mac or `C:\TG-SmartCloud` on Windows) — **NOT** in Downloads and **NOT** in iCloud Drive / OneDrive / Dropbox.
 > - **Disk usage:** crisp `1024px` preview thumbnails are cached in `data/thumbs/` so your gallery scrolls instantly. For a large **~150 GB (~15–20k photos)** archive, previews take about **2–4 GB** *(40–50× smaller than originals)*. If you accidentally delete the folder, your originals in Telegram stay safe — you can restore the catalog from the `Backup` topic and thumbnails will re-download automatically.
-> - The app opens without a password on your home network — **do not run it** on public Wi-Fi (cafes, hotels, airports).
+> - **Wi-Fi access is protected by a QR key:** your phone opens the gallery with zero password typing via the secret key embedded in the QR code, while other devices on the same Wi-Fi network are blocked.
 
 ---
 
@@ -226,14 +226,14 @@ Telegram bots have two built-in Telegram limits: uploading via a bot — **up to
 <br />
 
 ### Over home Wi-Fi
-1. On your computer click **Phone** in the top bar and scan the QR code with your phone *(both on the same Wi-Fi)*.
-2. If your PC has multiple network interfaces (e.g. a VPN), switch the IP right inside the QR dialog.
+1. On your computer click **Phone** in the top bar and scan the QR code with your phone *(both on the same Wi-Fi; the secret key in the QR code remembers your phone automatically while blocking any other devices on the network)*.
+2. If your PC has multiple network interfaces (e.g. a VPN), you can switch the IP, copy the link, or click **New QR Key** right inside the QR dialog.
 3. On **Mac + iPhone**, switch to the **`.local`** tab (`http://YourMac.local:8765`) — it keeps working even if your router changes IPs.
 
 ### Notes for iPhone & Android over home Wi-Fi
 - **iPhone (use Safari):** *Share → Add to Home Screen* opens full-screen without the address bar. Downloaded originals save to **Files → Downloads** *(tap Share → Save to Photos from there)*.
 - **Android (Chrome):** *Menu → Add to Home screen*. Over local `HTTP`, Chrome creates a shortcut with the browser address bar.
-- **Need access away from home (even when your PC is off)?** On your computer, click the **Phone** button in the top bar → **Cloudflare 24/7** tab — full setup guide is at the bottom of this README.
+- **Need access away from home (even when your PC is off)?** On your computer, click the **Phone** button in the top bar → **Cloudflare** tab — full setup guide is at the bottom of this README.
 
 </details>
 
@@ -291,29 +291,29 @@ Click **Switch group / bot** in the sidebar footer. When connecting a new group,
 
 ---
 
-## ☁️ Optional Final Step: Personal 24/7 Site on Cloudflare
+## ☁️ Optional Final Step: Personal Site on Cloudflare
 
 Want to open your gallery from your phone **anywhere** — like a personal iCloud / Google Photos — **even when your computer is turned off**? Connect your own free Cloudflare site (**no credit card** and **no custom domain needed** — Cloudflare gives you a free `*.workers.dev` address automatically).
 
 > **What you'll need beforehand (all free, no credit card, no domain, no R2):**
 > - A **Cloudflare** account (hosts your site and two free D1 databases: catalog and previews).
 > - A **GitHub** (or GitLab) account — when you click the button, Cloudflare copies **only the site code template** into your own repo (no photos, passwords, or tokens are ever stored there; you can tick **Create private Git repository** to keep it private).
-> - **Important order:** upload your big photo/video archives **from the local desktop app first**. Sync is currently **one-way (PC → cloud site)**: the site is designed for **24/7 viewing** and quick single photo uploads from your phone *(direct cloud browser uploads do not extract video posters or EXIF/GPS, and changes made on the cloud site do not sync back to your PC database)*.
+> - **Roles & two-way sync:** always upload big folder archives and videos **through the desktop app**. Your Cloudflare site then runs autonomously anywhere (even if you never turn on your PC again): all your phone edits (favorites, tags, albums, 24h auto-cleaned Trash, and fresh phone photos) **automatically back up to the `Backup` topic in Telegram** (`tg_cloud_phone_backup_*.json.gz`) and sync back into your PC database whenever the desktop app runs.
 
 > [!TIP]
 > **Short route for Mac/Windows + Cloudflare (what you can skip):**
 > 1. Launch the desktop app (`Start-Mac.command` / `Start-Windows.bat`) and connect your Telegram bot.
 > 2. Test with 5–10 photos → upload your full archive *(and sort any `>50 MB` videos now, before Cloudflare)*.
 > 3. You can **skip** the **`inbox/`** folder and the **`Wi-Fi IP`** / **`.local`** tabs — they are not needed for Cloudflare.
-> 4. Follow the 3 steps below (open the `Cloudflare 24/7` tab in the desktop app first — don't click the button below until your bot is connected locally).
+> 4. Follow the 3 steps below (open the `Cloudflare` tab in the desktop app first — don't click the button below until your bot is connected locally).
 
 ### Setup in 3 Click-Only Steps (No Terminal)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)
 
-1. On your **computer**, click the **Phone** button in the top bar of the desktop app → **`Cloudflare 24/7`** tab.
-2. Click **[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)** *(inside the `Cloudflare 24/7` tab or above; the `cloud/` folder is pulled directly from GitHub)* → connect **GitHub** and **Cloudflare** *(optionally tick **Create private Git repository**; no card, domain, or R2 needed)* → fill in the 4 fields:
-   - `BOT_TOKEN` — copy using the **Copy** button right inside the **`Cloudflare 24/7`** tab;
+1. On your **computer**, click the **Phone** button in the top bar of the desktop app → **`Cloudflare`** tab.
+2. Click **[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)** *(inside the `Cloudflare` tab or above; the `cloud/` folder is pulled directly from GitHub)* → connect **GitHub** and **Cloudflare** *(optionally tick **Create private Git repository**; no card, domain, or R2 needed)* → fill in the 4 fields:
+   - `BOT_TOKEN` — copy using the **Copy** button right inside the **`Cloudflare`** tab;
    - `CHAT_ID` — copy using the **Copy** button right inside the same tab *(starts with `-100`)*;
    - `OWNER_PHONE` — your phone with country code (e.g., `+15551234567`) — enter it directly in Cloudflare *(optional in the desktop app — just a scratchpad)*;
    - `OWNER_TG_ID` — **digits only** (not `@username` — get yours in a second from [@userinfobot](https://t.me/userinfobot)) — can also be entered directly in Cloudflare.
@@ -363,7 +363,7 @@ Walk me through:
 2. Filling in the 4 fields: BOT_TOKEN, CHAT_ID, OWNER_PHONE (with country code), OWNER_TG_ID (digits only from @userinfobot).
 3. Remind me to open my bot DM in Telegram and tap Start before my first login on the site.
 4. First login via Telegram bot button confirmation and adding the app icon to my phone's Home Screen.
-5. Sending my library metadata and 400px previews from the desktop app (Phone button in the top bar → Cloudflare 24/7) using the site URL and connection code.
+5. Sending my library metadata and 400px previews from the desktop app (Phone button in the top bar → Cloudflare) using the site URL and connection code.
 6. Remind me that >50 MB desktop sorting conflicts with the active cloud bot webhook (409).
 If any error appears, explain it simply and tell me which exact button to click.
 ```

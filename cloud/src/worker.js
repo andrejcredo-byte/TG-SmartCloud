@@ -5,9 +5,15 @@
 // - Auto-registers Telegram webhook on first HTTPS visit (no manual curl setWebhook needed)
 // - Provides resumable HTTPS sync API (/api/sync/*) for the local desktop app
 
-import { onRequest as handleApi, isAuthorized, isSameOriginMutation } from "./api.js";
+import { onRequest as handleApi, isAuthorized, isSameOriginMutation, purgeTrashItemsCloud } from "./api.js";
+import {
+  CLOUD_JOURNAL_SCHEMA_SQL,
+  getCloudChangesSince,
+  getCloudLatestSeq,
+  runCloudPhoneBackup,
+} from "./cloud_journal.js";
 
-const SCHEMA_VERSION = "3";
+const SCHEMA_VERSION = "4";
 const CORS_HEADERS_NONE = {};
 const SECRETS_CACHE_TTL_MS = 30_000;
 const MAX_CLOUD_THUMB_BYTES = 64 * 1024;
@@ -195,6 +201,7 @@ export async function ensureCloudSchema(env) {
     "CREATE INDEX IF NOT EXISTS idx_items_live_video ON items(live_video_id)",
     "CREATE INDEX IF NOT EXISTS idx_items_thumb_path ON items(thumb_path)",
     "CREATE INDEX IF NOT EXISTS idx_album_items_album ON album_items(album_id, item_id)",
+    ...CLOUD_JOURNAL_SCHEMA_SQL,
     `INSERT INTO cache_kv (k, v, updated_at) VALUES ('schema_version', '${SCHEMA_VERSION}', ${Math.floor(Date.now() / 1000)})
      ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at`,
   ];
@@ -271,6 +278,18 @@ async function ensureTelegramWebhook(env, origin, force = false, verifyLive = fa
   if (!botToken || !secretToken || !origin.startsWith("https://")) {
     return { ok: false, skipped: true };
   }
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (force !== "override_heavy") {
+    const heavyRow = await env.DB.prepare("SELECT v FROM app_config WHERE k = 'heavy_mode_until' LIMIT 1").first().catch(() => null);
+    const heavyUntil = Number(heavyRow?.v || 0);
+    if (heavyUntil > nowSec) {
+      return {
+        ok: false,
+        heavy_mode_active: true,
+        description: "Large video sorting (>50 MB) is active on the desktop app.",
+      };
+    }
+  }
   const cacheKey = await shortTokenKey(origin, botToken, secretToken);
   const expectedUrl = `${origin}/api/tg-webhook`;
   if (!force && !verifyLive && _cachedWebhookKey === cacheKey) {
@@ -340,11 +359,15 @@ async function handleSyncRoute(request, env, path, method) {
 
   try {
     if (method === "GET" && path === "/sync/state") {
-      const [itemsAgg, topicsAgg, albumsAgg] = await Promise.all([
+      const [itemsAgg, topicsAgg, albumsAgg, cfgRes, latestSeq] = await Promise.all([
         env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS max_id, COUNT(*) AS cnt FROM items").first(),
         env.DB.prepare("SELECT COUNT(*) AS cnt FROM topics").first(),
         env.DB.prepare("SELECT COUNT(*) AS cnt FROM albums").first(),
+        env.DB.prepare("SELECT k, v FROM app_config WHERE k IN ('last_pc_item_id', 'last_pc_thumb_id')").all(),
+        getCloudLatestSeq(env.DB),
       ]);
+      const cfgMap = new Map();
+      for (const r of cfgRes?.results || []) cfgMap.set(String(r.k), Number(r.v || 0));
       let maxThumbId = 0;
       let thumbCount = 0;
       if (env.THUMBS_DB) {
@@ -357,12 +380,49 @@ async function handleSyncRoute(request, env, path, method) {
       return json({
         ok: true,
         max_item_id: Number(itemsAgg?.max_id || 0),
+        last_pc_item_id: Number(cfgMap.get("last_pc_item_id") || 0),
+        last_pc_thumb_id: Number(cfgMap.get("last_pc_thumb_id") || 0),
         item_count: Number(itemsAgg?.cnt || 0),
         max_thumb_id: maxThumbId,
         thumb_count: thumbCount,
         topic_count: Number(topicsAgg?.cnt || 0),
         album_count: Number(albumsAgg?.cnt || 0),
+        latest_seq: latestSeq,
+        server_now: Math.floor(Date.now() / 1000),
       });
+    }
+
+    if (method === "GET" && path === "/sync/changes") {
+      const u = new URL(request.url);
+      const sinceSeq = Number(u.searchParams.get("since_seq") || 0);
+      const limit = Number(u.searchParams.get("limit") || 500);
+      const payload = await getCloudChangesSince(env.DB, sinceSeq, limit);
+      return json(payload);
+    }
+
+    if (method === "POST" && path === "/sync/heavy-mode") {
+      const body = await request.json().catch(() => ({}));
+      const active = Boolean(body.active);
+      const nowSec = Math.floor(Date.now() / 1000);
+      const ttlSec = Math.max(60, Math.min(21600, Number(body.ttl_sec || 7200)));
+      const u = new URL(request.url);
+      if (active) {
+        _cachedWebhookKey = "";
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO app_config (k, v, updated_at) VALUES ('heavy_mode_until', ?, ?)
+             ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at`
+          ).bind(String(nowSec + ttlSec), nowSec),
+          env.DB.prepare("DELETE FROM app_config WHERE k = 'webhook_origin'"),
+        ]);
+        return json({ ok: true, active: true, heavy_mode_until: nowSec + ttlSec });
+      }
+      await env.DB.prepare(
+        `INSERT INTO app_config (k, v, updated_at) VALUES ('heavy_mode_until', '0', ?)
+         ON CONFLICT(k) DO UPDATE SET v = '0', updated_at = excluded.updated_at`
+      ).bind(nowSec).run();
+      const wh = await ensureTelegramWebhook(env, u.origin, "override_heavy", false);
+      return json({ ok: true, active: false, webhook_restored: Boolean(wh.ok), webhook_error: wh.description || "" });
     }
 
     if (method === "POST" && path === "/sync/topics") {
@@ -402,10 +462,13 @@ async function handleSyncRoute(request, env, path, method) {
       const body = await request.json().catch(() => ({}));
       const items = Array.isArray(body.items) ? body.items : [];
       if (!items.length) return json({ ok: true, synced: 0, max_id: 0, rows_written: 0, id_map: {} });
+      const pullSeqInt = Number.isFinite(Number(body.pull_seq))
+        ? Math.max(0, Math.trunc(Number(body.pull_seq)))
+        : 9007199254740991;
 
       // Key strictly on msg_id so phone-uploaded rows in D1 never collide with desktop SQLite autoincrement IDs.
-      const validItems = [];
-      const msgIds = [];
+      const candidateItems = [];
+      const candidateMsgIds = [];
       let maxId = 0;
       for (const it of items) {
         const localId = Number(it.id);
@@ -413,10 +476,26 @@ async function handleSyncRoute(request, env, path, method) {
         const topicId = Number(it.topic_id);
         if (!Number.isFinite(msgId) || msgId <= 0 || !Number.isFinite(topicId)) continue;
         if (Number.isFinite(localId) && localId > maxId) maxId = localId;
-        validItems.push(it);
-        msgIds.push(msgId);
+        candidateItems.push(it);
+        candidateMsgIds.push(msgId);
       }
-      if (!validItems.length) return json({ ok: true, synced: 0, max_id: 0, rows_written: 0, id_map: {} });
+      if (!candidateItems.length) return json({ ok: true, synced: 0, max_id: 0, rows_written: 0, id_map: {} });
+
+      // Never resurrect items that were purged on the phone after pullSeqInt
+      const purgedAfterPull = new Set();
+      if (pullSeqInt < 9007199254740991) {
+        for (let i = 0; i < candidateMsgIds.length; i += 80) {
+          const slice = candidateMsgIds.slice(i, i + 80);
+          const ph = slice.map(() => "?").join(",");
+          const pRows = await env.DB.prepare(
+            `SELECT msg_id FROM cloud_item_changes WHERE op = 'purge' AND seq > ? AND msg_id IN (${ph})`
+          ).bind(pullSeqInt, ...slice).all();
+          for (const pr of pRows?.results || []) purgedAfterPull.add(Number(pr.msg_id));
+        }
+      }
+      const validItems = candidateItems.filter((it) => !purgedAfterPull.has(Number(it.msg_id)));
+      const msgIds = validItems.map((it) => Number(it.msg_id));
+      if (!validItems.length) return json({ ok: true, synced: 0, max_id: maxId, rows_written: 0, id_map: {} });
 
       const stmts = [];
       for (const it of validItems) {
@@ -444,9 +523,9 @@ async function handleSyncRoute(request, env, path, method) {
               taken_at = excluded.taken_at,
               month_day = excluded.month_day,
               is_screenshot = excluded.is_screenshot,
-              is_favorite = excluded.is_favorite,
+              is_favorite = CASE WHEN COALESCE((SELECT seq FROM cloud_item_changes WHERE msg_id = excluded.msg_id), 0) > ${pullSeqInt} THEN items.is_favorite ELSE excluded.is_favorite END,
               is_live_video = excluded.is_live_video,
-              tags = excluded.tags,
+              tags = CASE WHEN COALESCE((SELECT seq FROM cloud_item_changes WHERE msg_id = excluded.msg_id), 0) > ${pullSeqInt} THEN items.tags ELSE excluded.tags END,
               duration = COALESCE(excluded.duration, items.duration),
               camera = COALESCE(excluded.camera, items.camera),
               gps_lat = COALESCE(excluded.gps_lat, items.gps_lat),
@@ -455,7 +534,7 @@ async function handleSyncRoute(request, env, path, method) {
               thumb_file_id = COALESCE(excluded.thumb_file_id, items.thumb_file_id),
               ocr_text = COALESCE(excluded.ocr_text, items.ocr_text),
               dhash = COALESCE(excluded.dhash, items.dhash),
-              deleted_at = excluded.deleted_at`
+              deleted_at = CASE WHEN COALESCE((SELECT seq FROM cloud_item_changes WHERE msg_id = excluded.msg_id), 0) > ${pullSeqInt} THEN items.deleted_at ELSE excluded.deleted_at END`
           ).bind(
             msgId,
             Number(it.topic_id),
@@ -538,6 +617,15 @@ async function handleSyncRoute(request, env, path, method) {
       if (followStmts.length) {
         await env.DB.batch(followStmts);
       }
+      if (maxId > 0) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        await env.DB.prepare(
+          `INSERT INTO app_config (k, v, updated_at) VALUES ('last_pc_item_id', ?, ?)
+           ON CONFLICT(k) DO UPDATE SET
+             v = CASE WHEN CAST(excluded.v AS INTEGER) > CAST(app_config.v AS INTEGER) THEN excluded.v ELSE app_config.v END,
+             updated_at = excluded.updated_at`
+        ).bind(String(maxId), nowSec).run();
+      }
 
       return json({ ok: true, synced: validItems.length, max_id: maxId, rows_written: rowsWritten, id_map: idMap });
     }
@@ -580,6 +668,21 @@ async function handleSyncRoute(request, env, path, method) {
       const body = await request.json().catch(() => ({}));
       const albums = Array.isArray(body.albums) ? body.albums : [];
       const albumItems = Array.isArray(body.album_items) ? body.album_items : [];
+      const deletedAlbums = Array.isArray(body.deleted_albums)
+        ? body.deleted_albums.map((s) => String(s || "").trim()).filter(Boolean)
+        : [];
+      const removedAlbumItems = Array.isArray(body.removed_album_items) ? body.removed_album_items : [];
+
+      for (const delName of deletedAlbums) {
+        const row = await env.DB.prepare("SELECT id FROM albums WHERE name = ? LIMIT 1").bind(delName).first();
+        if (row?.id) {
+          await env.DB.batch([
+            env.DB.prepare("DELETE FROM album_items WHERE album_id = ?").bind(Number(row.id)),
+            env.DB.prepare("DELETE FROM albums WHERE id = ?").bind(Number(row.id)),
+          ]);
+        }
+      }
+
       const stmts = [];
       for (const a of albums) {
         const name = String(a.name || "").trim();
@@ -599,13 +702,35 @@ async function handleSyncRoute(request, env, path, method) {
       const allAlbumsRes = await env.DB.prepare("SELECT id, name FROM albums").all();
       for (const r of allAlbumsRes?.results || []) albumNameToId.set(String(r.name), Number(r.id));
 
-      const itemMsgIds = [...new Set(albumItems.map((ai) => Number(ai.item_msg_id || 0)).filter((v) => v > 0))];
+      const allRefMsgIds = [
+        ...albumItems.map((ai) => Number(ai.item_msg_id || 0)),
+        ...removedAlbumItems.map((ri) => Number(ri.item_msg_id || 0)),
+      ];
+      const itemMsgIds = [...new Set(allRefMsgIds.filter((v) => v > 0))];
       const msgToCloudItemId = new Map();
       for (let i = 0; i < itemMsgIds.length; i += 80) {
         const slice = itemMsgIds.slice(i, i + 80);
         const ph = slice.map(() => "?").join(",");
         const r = await env.DB.prepare(`SELECT id, msg_id FROM items WHERE msg_id IN (${ph})`).bind(...slice).all();
         for (const row of r?.results || []) msgToCloudItemId.set(Number(row.msg_id), Number(row.id));
+      }
+
+      const unlinkStmts = [];
+      for (const ri of removedAlbumItems) {
+        const albumId = ri.album_name && albumNameToId.has(String(ri.album_name))
+          ? albumNameToId.get(String(ri.album_name))
+          : 0;
+        const itemId = ri.item_msg_id && msgToCloudItemId.has(Number(ri.item_msg_id))
+          ? msgToCloudItemId.get(Number(ri.item_msg_id))
+          : 0;
+        if (albumId > 0 && itemId > 0) {
+          unlinkStmts.push(
+            env.DB.prepare("DELETE FROM album_items WHERE album_id = ? AND item_id = ?").bind(albumId, itemId)
+          );
+        }
+      }
+      for (let i = 0; i < unlinkStmts.length; i += 80) {
+        await env.DB.batch(unlinkStmts.slice(i, i + 80));
       }
 
       const linkStmts = [];
@@ -670,8 +795,9 @@ async function handleSyncRoute(request, env, path, method) {
     }
 
     if (method === "POST" && path === "/sync/finalize") {
-      // Refresh denormalized is_live_video flags and invalidate cached views
-      await env.DB.batch([
+      const body = await request.json().catch(() => ({}));
+      const pcBackupTs = Number(body.pc_last_backup_ts || 0);
+      const stmts = [
         env.DB.prepare(
           `UPDATE items SET is_live_video = 1
            WHERE is_live_video = 0
@@ -682,7 +808,17 @@ async function handleSyncRoute(request, env, path, method) {
            WHERE is_live_video = 1
              AND id NOT IN (SELECT live_video_id FROM items WHERE live_video_id IS NOT NULL)`
         ),
-      ]);
+      ];
+      if (pcBackupTs > 0) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        stmts.push(
+          env.DB.prepare(
+            `INSERT INTO app_config (k, v, updated_at) VALUES ('pc_last_backup_ts', ?, ?)
+             ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at`
+          ).bind(String(pcBackupTs), nowSec)
+        );
+      }
+      await env.DB.batch(stmts);
       await invalidateAllCaches(env.DB);
       return json({ ok: true });
     }
@@ -810,5 +946,21 @@ export default {
     }
 
     return env.ASSETS.fetch(request);
+  },
+
+  async scheduled(_event, env, ctx) {
+    const task = (async () => {
+      await ensureCloudSchema(env);
+      const runtimeEnv = await getRuntimeEnv(env);
+      // 1) Auto-purge trashed items older than 24 hours (clean batch delete before Telegram's 48h limit)
+      await purgeTrashItemsCloud(runtimeEnv, null, 24).catch(() => {});
+      // 2) Flush any pending smartphone edits to the Telegram Backup topic (.json.gz)
+      await runCloudPhoneBackup(runtimeEnv, { force: false }).catch(() => {});
+    })();
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(task);
+    } else {
+      await task;
+    }
   },
 };

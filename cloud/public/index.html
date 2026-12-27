@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=36" />
   <title>TG SmartCloud</title>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=194" />
-  <link rel="stylesheet" href="/styles.css?v=63" />
+  <link rel="stylesheet" href="/styles.css?v=64" />
 </head>
 <body>
   <!-- AUTH SCREEN (Telegram Bot API only) -->
@@ -36,6 +36,16 @@
       </div>
 
       <div id="authError" class="error-box hidden"></div>
+
+      <div id="authLanLockedPane" class="hidden" style="text-align:center;padding:10px 4px 4px;">
+        <div style="width:50px;height:50px;margin:0 auto 12px;border-radius:15px;background:rgba(48,209,88,0.14);border:1px solid rgba(48,209,88,0.35);display:flex;align-items:center;justify-content:center;">
+          <svg class="sf-icon" style="width:24px;height:24px;color:#30d158;" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        </div>
+        <div style="font-size:16px;font-weight:600;margin-bottom:6px;" data-i18n="lan.lockedTitle">Доступ по Wi-Fi защищён</div>
+        <p class="auth-sub" style="margin-bottom:4px;" data-i18n-html="lan.lockedDesc">
+          Нажмите кнопку <b>«Телефон»</b> в верхней панели программы на компьютере и наведите камеру телефона на QR-код.
+        </p>
+      </div>
 
       <div id="authCloudPane" class="hidden">
         <div id="authCloudForm">
@@ -510,9 +520,9 @@
             <div id="heavyStatusText" style="font-size:12.5px;color:var(--muted);line-height:1.45;"></div>
             <div id="heavyPasteHint" class="heavy-paste-hint hidden"></div>
             <div id="heavyWarnings" class="heavy-warnings hidden"></div>
-            <div id="heavyAllCopiedNote" class="heavy-copied-note hidden" data-i18n="upload.heavyAllCopiedNote">Все файлы скопированы — Telegram догружает их в фоне, можно не ждать.</div>
+            <div id="heavyAllCopiedNote" class="heavy-copied-note hidden" data-i18n="upload.heavyAllCopiedNote">Все файлы вставлены — Telegram догружает их в фоне. Просто не закрывайте программу, пока счётчик не дойдёт до 0.</div>
             <div id="heavyLastEvent" class="hidden" style="font-size:12px;color:#30d158;"></div>
-            <div id="heavyRestoreCloudNote" class="heavy-warnings hidden" data-i18n="upload.heavyRestoreCloud">Откройте ваш сайт Cloudflare 24/7 один раз, чтобы вернуть кнопки входа в Telegram.</div>
+            <div id="heavyRestoreCloudNote" class="heavy-warnings hidden" data-i18n="upload.heavyRestoreCloud">Откройте ваш сайт на Cloudflare один раз, чтобы вернуть кнопки входа в Telegram.</div>
             <div class="upload-card-actions">
               <button id="prepareHeavyBtn" class="btn btn-primary" style="flex:1;font-size:13px;" data-i18n="upload.heavyPrepareBtn">Подготовить и включить разбор</button>
               <button id="copyHeavyBatchBtn" class="btn btn-primary hidden" style="flex:1;font-size:13px;"></button>
@@ -542,7 +552,7 @@
   <div id="backupModal" class="modal-backdrop hidden">
     <div class="modal-card" style="max-width:460px;">
       <div class="modal-head">
-        <h2 data-i18n="backup.title">Бэкап и кэш</h2>
+        <h2 id="backupModalTitle" data-i18n="backup.title">Бэкап и кэш</h2>
         <button class="btn btn-icon" id="closeBackupModal" data-i18n-title="lb.closeTitle"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
       <div class="backup-modal-body">
@@ -558,9 +568,9 @@
           <span data-i18n="backup.openTgBtn">Открыть Backup в Telegram</span>
         </a>
         <button id="clearVideoCacheBtn" class="btn btn-full" style="font-size:13px;" data-i18n="backup.clearCacheBtn">Очистить кэш видео</button>
-        <input id="restoreBackupInput" type="file" class="hidden" />
-        <div class="backup-modal-hint" data-i18n-html="backup.hint">
-          После загрузки копия каталога (~1–5 МБ, без самих фото и видео) автоматически сохраняется в тему <b>Backup</b>. Чтобы перенести галерею на другой компьютер, скачайте последний файл <code>.db.gz</code> из темы <b>Backup</b> и выберите его выше.
+        <input id="restoreBackupInput" type="file" multiple class="hidden" />
+        <div id="backupModalHint" class="backup-modal-hint" data-i18n-html="backup.hint">
+          После загрузки копия каталога (~1–5 МБ, без самих фото и видео) автоматически сохраняется в тему <b>Backup</b>. Чтобы перенести галерею на другой компьютер, скачайте последний файл <code>.db.gz</code> (и при наличии мобильный <code>tg_cloud_phone_backup_*.json.gz</code>) из темы <b>Backup</b> и выберите их выше.
         </div>
         <div id="cacheSizeText" class="backup-cache-size"></div>
       </div>
@@ -577,7 +587,7 @@
       <div id="qrModeTabs" class="segmented-glass" style="margin-bottom:12px;">
         <button id="qrTabIpBtn" class="seg-btn active" data-i18n="qr.tabIp">Wi-Fi IP</button>
         <button id="qrTabMdnsBtn" class="seg-btn" data-i18n="qr.tabMdns">Адрес .local (Mac + iPhone)</button>
-        <button id="qrTabCloudBtn" class="seg-btn hidden" data-i18n="qr.tabCloud">Cloudflare 24/7</button>
+        <button id="qrTabCloudBtn" class="seg-btn hidden" data-i18n="qr.tabCloud">Cloudflare</button>
       </div>
       <div id="qrLocalPane">
         <div id="qrIpPickerWrap" class="hidden" style="margin-bottom:10px;">
@@ -586,16 +596,20 @@
         <div class="qr-wrap">
           <img id="qrImage" alt="QR" />
           <div id="lanUrlText" class="qr-url">http://...</div>
+          <div class="qr-actions-row">
+            <button id="copyLanUrlBtn" type="button" class="btn" style="font-size:12.5px;padding:6px 12px;" data-i18n="qr.copyLinkBtn">Копировать ссылку</button>
+            <button id="regenLanKeyBtn" type="button" class="btn hidden" style="font-size:12.5px;padding:6px 12px;" data-i18n="qr.regenKeyBtn">Новый QR-ключ</button>
+          </div>
           <div class="qr-hints-box" data-i18n-html="qr.hints">
             <div><b>iPhone (Safari):</b> «Поделиться → На экран «Домой»» — откроется на весь экран. Скачанные оригиналы попадают в <b>«Файлы → Загрузки»</b> (оттуда их легко сохранить в «Фото»).</div>
             <div style="margin-top:6px;"><b>Android (Chrome):</b> «Меню → Добавить на гл. экран» (в домашнем Wi-Fi откроется со строкой адреса).</div>
-            <div style="margin-top:6px;"><b>Вне дома (iPhone и Android):</b> переключитесь на вкладку <b>Cloudflare 24/7</b> выше — личный сайт работает, даже когда компьютер выключен.</div>
-            <div class="qr-wifi-warn">⚠️ В домашней сети галерея открывается без пароля — не запускайте её в общественном Wi-Fi.</div>
+            <div style="margin-top:6px;"><b>Вне дома (iPhone и Android):</b> переключитесь на вкладку <b>Cloudflare</b> выше — личный сайт работает, даже когда компьютер выключен.</div>
+            <div class="qr-wifi-warn">🔒 Доступ по Wi-Fi защищён ключом в QR-коде — чужие устройства в сети галерею не откроют.</div>
           </div>
         </div>
       </div>
       <div id="qrCloudPane" class="hidden cf-pane">
-        <div class="cf-intro" data-i18n="cf.intro">Бесплатный личный сайт 24/7 (без карты и без домена): смотрите галерею с телефона даже когда компьютер выключен.</div>
+        <div class="cf-intro" data-i18n="cf.intro">Бесплатный личный сайт на Cloudflare (без карты и без домена): работает везде, даже когда компьютер выключен.</div>
         <div class="cf-step">
           <div class="cf-step-title" data-i18n="cf.step1Title">1. Создайте свой сайт в 1 клик</div>
           <div class="cf-step-hint" data-i18n-html="cf.step1Hint">Сначала загрузите архив через компьютер. Понадобятся бесплатные аккаунты <b>Cloudflare</b> и <b>GitHub</b> (или GitLab) — на экране деплоя можно отметить <b>Create private Git repository</b>, чтобы копия кода была приватной.</div>
@@ -668,7 +682,7 @@
       <div id="qrCloudInfoPane" class="hidden cf-pane">
         <div id="cloudSyncCard" class="cf-step hidden" style="margin-top:4px;">
           <div class="cf-step-title" data-i18n="cloud.syncTitle">Подключение программы на ПК</div>
-          <div class="cf-step-hint" data-i18n="cloud.syncDesc">Вставьте адрес сайта и код подключения в локальной программе (Телефон → Cloudflare 24/7), чтобы отправить список и сжатые превью.</div>
+          <div class="cf-step-hint" data-i18n="cloud.syncDesc">Вставьте адрес сайта и код подключения в программе на компьютере (Телефон → Cloudflare), чтобы синхронизировать медиатеку.</div>
           <div class="cf-copy-row">
             <label for="cloudSiteUrlInput" data-i18n="cloud.siteUrlLabel">Адрес сайта</label>
             <div class="cf-input-group">
@@ -885,9 +899,9 @@
   <div id="appToast" class="app-toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/vendor/leaflet/leaflet.js?v=194"></script>
-  <script src="/i18n.js?v=71"></script>
+  <script src="/i18n.js?v=73"></script>
   <script src="/client-zip.js?v=1"></script>
   <script src="/cloud-auth.js?v=1"></script>
-  <script src="/app.js?v=79"></script>
+  <script src="/app.js?v=81"></script>
 </body>
 </html>

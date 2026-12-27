@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -291,6 +292,364 @@ class TestWave1Wave2Contracts(unittest.TestCase):
             r = local.post("/api/heavy/prepare", json={"switch_from_webhook": True})
             self.assertEqual(r.status_code, 200)
             mock_prep.assert_awaited_once_with(switch_from_webhook=True)
+
+    def test_wifi_qr_key_cookie_pwa_manifest_and_restore_cursor_cleanup(self) -> None:
+        db.upsert_topic(10, "2025 — Январь", "month", 2025, 1)
+        item_id = db.upsert_item({
+            "msg_id": 501,
+            "topic_id": 10,
+            "filename": "wifi_guard.jpg",
+            "media_type": "photo",
+            "file_size": 2048,
+            "taken_at": "2025-01-15T12:00:00",
+        })
+
+        local = TestClient(server.app, client=("127.0.0.1", 50000))
+        stranger = TestClient(server.app, client=("192.168.1.88", 50001))
+        phone = TestClient(server.app, client=("192.168.1.42", 50002))
+        lan_hdr = {"Host": "192.168.1.10:8765", "X-Requested-With": "TGSmartCloud"}
+
+        # 1) Localhost gets QR URL with ?k= token without needing any cookie
+        st_local = local.get("/api/status").json()
+        self.assertFalse(st_local.get("lan_locked"))
+        self.assertIn("/?k=", st_local["lan_url"])
+        lan_key = st_local["lan_url"].split("/?k=", 1)[1]
+        self.assertGreaterEqual(len(lan_key), 12)
+
+        # 2) Unauthenticated Wi-Fi stranger sees lan_locked=True on /api/status, no token in /manifest.json, and 401 on gallery/delete/qr
+        st_stranger = stranger.get("/api/status", headers=lan_hdr).json()
+        self.assertTrue(st_stranger.get("lan_locked"))
+        self.assertEqual(st_stranger.get("lan_url"), "")
+        self.assertIsNone(st_stranger.get("stats"))
+        mf_stranger = stranger.get("/manifest.json", headers=lan_hdr).json()
+        self.assertEqual(mf_stranger.get("start_url"), "/")
+
+        for method, ep, kw in (
+            ("GET", "/api/items", {}),
+            ("GET", "/api/qr", {}),
+            ("DELETE", f"/api/items/{item_id}", {}),
+            ("POST", "/api/items/batch-delete", {"json": {"ids": [item_id]}}),
+        ):
+            r_block = stranger.request(method, ep, headers=lan_hdr, **kw)
+            self.assertEqual(r_block.status_code, 401, f"{method} {ep} must block unauthenticated Wi-Fi client")
+            self.assertTrue(r_block.json().get("lan_locked"))
+
+        # Localhost-only endpoints still return 403 even to unauthenticated/authenticated LAN phones
+        self.assertEqual(stranger.post("/api/lan/regenerate-key", headers=lan_hdr, json={}).status_code, 403)
+
+        # 3) Owner scans QR (/?k=<lan_key>) -> gets HttpOnly tgsc_lan cookie + 302 redirect to clean /
+        r_scan = phone.get(f"/?k={lan_key}", headers={"Host": "192.168.1.10:8765"}, follow_redirects=False)
+        self.assertEqual(r_scan.status_code, 302)
+        self.assertEqual(r_scan.headers.get("location"), "/")
+        self.assertIn(cfg_mod.LAN_COOKIE_NAME, r_scan.cookies)
+
+        # Authorized phone now accesses gallery & gets dynamic start_url in /manifest.json for iOS Add to Home Screen
+        st_phone = phone.get("/api/status", headers=lan_hdr).json()
+        self.assertFalse(st_phone.get("lan_locked"))
+        self.assertEqual(phone.get("/api/items", headers=lan_hdr).status_code, 200)
+        mf_phone = phone.get("/manifest.json", headers=lan_hdr).json()
+        self.assertEqual(mf_phone.get("start_url"), f"/?k={lan_key}")
+        # Still 403 on PC-only key regeneration
+        self.assertEqual(phone.post("/api/lan/regenerate-key", headers=lan_hdr, json={}).status_code, 403)
+
+        # 4) Regenerating QR key on PC immediately revokes old phone cookie
+        regen = local.post("/api/lan/regenerate-key", headers={"X-Requested-With": "TGSmartCloud"}, json={}).json()
+        self.assertTrue(regen["ok"])
+        new_key = regen["lan_url"].split("/?k=", 1)[1]
+        self.assertNotEqual(new_key, lan_key)
+        self.assertEqual(phone.get("/api/items", headers=lan_hdr).status_code, 401)
+
+        # 5) Restoring a database backup clears stale cloud_sync_* cursors alongside heavy_pending
+        db.set_db_meta("cloud_sync_last_item_id", "999")
+        db.set_db_meta("cloud_sync_dirty_msg_ids", "1,2,3")
+        bkp_file = self._tmp_path / "bkp.db"
+        db.backup_sqlite_to_file(bkp_file)
+        db.restore_database_safely(bkp_file, self._tmp_path / "old_dbs")
+        self.assertIsNone(db.get_db_meta("cloud_sync_last_item_id"))
+        self.assertIsNone(db.get_db_meta("cloud_sync_dirty_msg_ids"))
+
+    def test_autonomous_cloud_journal_phone_backup_cron_and_twoway_pc_sync(self) -> None:
+        # 1) Seed PC DB with non-contiguous IDs (10, 20, 30) to verify cursor never resets when local_id > cloud_max_id
+        db.upsert_topic(10, "2025 — Июль", "month", 2025, 7)
+        db.upsert_topic(99, "2025 — Август", "month", 2025, 8)  # Empty in D1 to test topic-delete protection!
+        db.upsert_topic(77, "Backup", "backup", None, None)
+        with db.write_conn() as conn:
+            conn.execute("INSERT INTO albums (id, name) VALUES (1, 'OldTrip')")
+            for lid, mid, fname in ((10, 1010, "A.JPG"), (20, 1020, "B.JPG"), (30, 1030, "C.JPG")):
+                conn.execute(
+                    """INSERT INTO items (id, msg_id, topic_id, filename, media_type, file_size, taken_at, is_favorite, tags)
+                       VALUES (?, ?, 10, ?, 'photo', 1000, '2025-07-10T12:00:00', 0, '')""",
+                    (lid, mid, fname),
+                )
+            conn.execute("INSERT INTO album_items (album_id, item_id) VALUES (1, 10)")
+
+        base_bkp_path = self._tmp_path / "tg_cloud_backup_2026-12-27_12-00.db"
+        db.backup_sqlite_to_file(base_bkp_path)
+
+        # 2) Run real cloud/src/worker.js + api.js + cloud_journal.js on node:sqlite to simulate months of autonomous phone usage
+        node_driver = r"""
+import { DatabaseSync } from "node:sqlite";
+import worker from "./cloud/src/worker.js";
+import { createHmac } from "node:crypto";
+
+class FakeD1Stmt {
+  constructor(sqlite, sql, args = []) { this.sqlite = sqlite; this.sql = sql; this.args = args; }
+  bind(...args) {
+    const norm = args.map((v) => (v === undefined ? null : (typeof v === "boolean" ? (v ? 1 : 0) : v)));
+    return new FakeD1Stmt(this.sqlite, this.sql, norm);
+  }
+  async first() {
+    const st = this.sqlite.prepare(this.sql);
+    const row = st.get(...this.args);
+    return row === undefined ? null : row;
+  }
+  async all() {
+    const st = this.sqlite.prepare(this.sql);
+    if (/^\s*(SELECT|PRAGMA|WITH)/i.test(this.sql)) {
+      return { results: st.all(...this.args), meta: { rows_written: 0 } };
+    }
+    const r = st.run(...this.args);
+    return { results: [], meta: { changes: Number(r.changes || 0), rows_written: Number(r.changes || 0) } };
+  }
+  async run() {
+    const st = this.sqlite.prepare(this.sql);
+    const r = st.run(...this.args);
+    return { success: true, meta: { changes: Number(r.changes || 0), rows_written: Number(r.changes || 0) } };
+  }
+}
+class FakeD1 {
+  constructor() { this.sqlite = new DatabaseSync(":memory:"); }
+  prepare(sql) { return new FakeD1Stmt(this.sqlite, sql); }
+  async batch(stmts) {
+    const out = [];
+    this.sqlite.exec("BEGIN");
+    try {
+      for (const s of stmts) {
+        if (/^\s*(SELECT|PRAGMA|WITH)/i.test(s.sql)) out.push(await s.all());
+        else out.push(await s.run());
+      }
+      this.sqlite.exec("COMMIT");
+    } catch (e) {
+      this.sqlite.exec("ROLLBACK");
+      throw e;
+    }
+    return out;
+  }
+}
+
+const env = {
+  DB: new FakeD1(),
+  THUMBS_DB: new FakeD1(),
+  BOT_TOKEN: "123456:TEST_TOKEN",
+  CHAT_ID: "-1001234567890",
+  OWNER_PHONE: "+15550001111",
+  OWNER_TG_ID: "999888777",
+  AUTH_SECRET: "a".repeat(64),
+  TG_WEBHOOK_SECRET: "b".repeat(48),
+  SYNC_TOKEN: "sync_tok_123",
+  ASSETS: { fetch: async () => new Response("ok") },
+};
+
+const tgCalls = [];
+const sentPhoneBackups = [];
+let nextMsgId = 2050;
+globalThis.fetch = async (url, init = {}) => {
+  const u = String(url);
+  const method = u.split("/").pop();
+  tgCalls.push(method);
+  if (method === "getWebhookInfo") return Response.json({ ok: true, result: { url: "" } });
+  if (method === "setWebhook" || method === "deleteMessages" || method === "deleteMessage") {
+    return Response.json({ ok: true, result: true });
+  }
+  if (method === "getMe") return Response.json({ ok: true, result: { id: 123456, username: "test_bot" } });
+  if (method === "createForumTopic") return Response.json({ ok: true, result: { message_thread_id: 333 } });
+  if (method === "sendDocument") {
+    const fd = init.body;
+    const doc = fd.get("document");
+    const bytes = Buffer.from(await doc.arrayBuffer());
+    if (doc.name && doc.name.startsWith("tg_cloud_phone_backup_")) {
+      sentPhoneBackups.push({ name: doc.name, b64: bytes.toString("base64"), msg_id: ++nextMsgId });
+      return Response.json({ ok: true, result: { message_id: nextMsgId, document: { file_id: "bkp_fid" } } });
+    }
+    const mid = ++nextMsgId;
+    return Response.json({
+      ok: true,
+      result: { message_id: mid, document: { file_id: "fid_" + mid, thumbnail: { file_id: "th_" + mid } } },
+    });
+  }
+  return Response.json({ ok: true, result: true });
+};
+
+// Build valid owner session cookie (iat.exp.hmacHex)
+const iat = Math.floor(Date.now() / 1000);
+const exp = iat + 3600;
+const payloadStr = `${iat}.${exp}`;
+const sig = createHmac("sha256", env.AUTH_SECRET).update(payloadStr).digest("hex");
+const cookie = `tg_cloud_session=${payloadStr}.${sig}`;
+
+const callWorker = async (path, method = "GET", body = null, extraHeaders = {}) => {
+  const pending = [];
+  const ctx = { waitUntil: (p) => pending.push(p) };
+  const headers = { Cookie: cookie, Origin: "https://my.workers.dev", "X-Requested-With": "TGSmartCloud", ...extraHeaders };
+  let reqBody = body;
+  if (body && !(body instanceof FormData) && typeof body === "object") {
+    headers["Content-Type"] = "application/json";
+    reqBody = JSON.stringify(body);
+  }
+  const resp = await worker.fetch(new Request("https://my.workers.dev" + path, { method, headers, body: reqBody }), env, ctx);
+  const data = await resp.json();
+  return { status: resp.status, data };
+};
+
+// Initial sync from PC (IDs 10, 20, 30 -> D1 gets IDs 1, 2, 3)
+await callWorker("/api/sync/topics", "POST", { topics: [
+  { topic_id: 10, title: "2025 — Июль", kind: "month", year: 2025, month: 7 },
+  { topic_id: 99, title: "2025 — Август", kind: "month", year: 2025, month: 8 },
+  { topic_id: 77, title: "Backup", kind: "backup" },
+]}, { "X-Sync-Token": "sync_tok_123" });
+await callWorker("/api/sync/items", "POST", { items: [
+  { id: 10, msg_id: 1010, topic_id: 10, filename: "A.JPG", media_type: "photo", file_size: 1000, taken_at: "2025-07-10T12:00:00" },
+  { id: 20, msg_id: 1020, topic_id: 10, filename: "B.JPG", media_type: "photo", file_size: 1000, taken_at: "2025-07-10T12:00:00" },
+  { id: 30, msg_id: 1030, topic_id: 10, filename: "C.JPG", media_type: "photo", file_size: 1000, taken_at: "2025-07-10T12:00:00" },
+]}, { "X-Sync-Token": "sync_tok_123" });
+await callWorker("/api/sync/albums", "POST", {
+  albums: [{ id: 1, name: "OldTrip" }],
+  album_items: [{ album_name: "OldTrip", item_msg_id: 1010 }],
+}, { "X-Sync-Token": "sync_tok_123" });
+
+// Phone user actions on Cloudflare:
+// a) Tap favorite 3x (1 -> 0 -> 1) and add tag on cloud item 1 (msg_id=1010)
+await callWorker("/api/items/1/favorite", "POST");
+await callWorker("/api/items/1/favorite", "POST");
+await callWorker("/api/items/1/favorite", "POST");
+await callWorker("/api/items/1/tags", "PATCH", { tags: "#море #отпуск" });
+
+// b) Delete OldTrip album, create Summer album, add item 1
+await callWorker("/api/albums/1", "DELETE");
+const newAlb = (await callWorker("/api/albums", "POST", { name: "Summer" })).data;
+await callWorker(`/api/albums/${newAlb.id}/items`, "POST", { ids: [1] });
+
+// c) Soft-delete item 2 (msg_id=1020) and purge Trash -> MUST NOT call deleteForumTopic even though topic 99 is empty!
+await callWorker("/api/items/2", "DELETE");
+await callWorker("/api/trash/purge", "POST", { ids: [2] });
+
+// d) Upload fresh photo from smartphone browser
+const upFd = new FormData();
+upFd.append("files", new Blob(["jpegbytes"], { type: "image/jpeg" }), "PHONE_NEW.JPG");
+upFd.append("last_modified", String(Date.parse("2026-05-05T10:00:00Z")));
+await callWorker("/api/upload/files", "POST", upFd);
+
+// e) Trigger scheduled Cron (flushes phone backup .json.gz to Telegram Backup topic)
+await worker.scheduled({}, env, {});
+
+// f) Test heavy-mode webhook lock & automatic restore
+await callWorker("/api/sync/heavy-mode", "POST", { active: true, ttl_sec: 3600 }, { "X-Sync-Token": "sync_tok_123" });
+const loginDuringHeavy = await callWorker("/api/auth/login", "POST", { phone: "+15550001111" });
+const heavyOff = await callWorker("/api/sync/heavy-mode", "POST", { active: false }, { "X-Sync-Token": "sync_tok_123" });
+
+const stateOut = (await callWorker("/api/sync/state", "GET", null, { "X-Sync-Token": "sync_tok_123" })).data;
+const changesOut = (await callWorker("/api/sync/changes?since_seq=0", "GET", null, { "X-Sync-Token": "sync_tok_123" })).data;
+const statusOut = (await callWorker("/api/status", "GET")).data;
+
+console.log(JSON.stringify({
+  tgCalls,
+  sentPhoneBackups,
+  stateOut,
+  changesOut,
+  statusOut,
+  loginDuringHeavyStatus: loginDuringHeavy.status,
+  heavyOff,
+}));
+"""
+        proc = subprocess.run(
+            ["node", "--input-type=module", "-e", node_driver],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(proc.returncode, 0, f"Node worker driver failed:\n{proc.stderr}\n{proc.stdout}")
+        out = json.loads(proc.stdout.strip().splitlines()[-1])
+
+        # Verify Bug #1 fix: Cloudflare NEVER called deleteForumTopic despite empty month topic 99
+        self.assertNotIn("deleteForumTopic", out["tgCalls"])
+        # Verify heavy-mode blocked login with 409 while active and auto-restored webhook on finish
+        self.assertEqual(out["loginDuringHeavyStatus"], 409)
+        self.assertTrue(out["heavyOff"]["data"]["webhook_restored"])
+        # Verify state-collapsed journal: msg_id=1010 has exactly 1 collapsed row despite 4 mutations
+        m1010_rows = [r for r in out["changesOut"]["item_changes"] if r["msg_id"] == 1010]
+        self.assertEqual(len(m1010_rows), 1)
+        self.assertTrue(m1010_rows[0]["is_favorite"])
+        self.assertEqual(m1010_rows[0]["tags"], "#море #отпуск")
+        # Verify autonomous phone backup .json.gz was uploaded to Telegram & status reports last_backup_ts
+        self.assertEqual(len(out["sentPhoneBackups"]), 1)
+        self.assertTrue(bool(out["statusOut"].get("last_backup_ts")))
+        self.assertIn("t.me/c/", out["statusOut"].get("backup_telegram_url") or "")
+
+        # 3) Scenario A: Old PC turns back on -> runs two-way CloudSyncManager (Pull -> Merge -> Push)
+        # Pre-set cursor to 30 (higher than D1's max_item_id=4!) to verify Bug #4 cursor non-reset!
+        db.set_db_meta(cloud_sync.META_LAST_ITEM_ID, "30")
+        pushed_batches: list = []
+
+        def fake_sync_http(url: str, token: str, method: str = "GET", payload=None, timeout: float = 45.0):
+            if url.endswith("/api/sync/state"):
+                return out["stateOut"]
+            if "/api/sync/changes" in url:
+                return out["changesOut"]
+            if url.endswith("/api/sync/items"):
+                pushed_batches.extend(payload.get("items", []))
+                return {"ok": True, "synced": len(payload.get("items", [])), "id_map": {}}
+            return {"ok": True}
+
+        cfg_mod.update_config({"cloud_url": "https://my.workers.dev", "cloud_sync_token": "sync_tok_123"})
+        mgr = cloud_sync.CloudSyncManager()
+        ok, _ = mgr.start_sync(http_fn=fake_sync_http)
+        self.assertTrue(ok)
+        deadline = time.time() + 5.0
+        while time.time() < deadline and mgr.get_status()["running"]:
+            time.sleep(0.02)
+        self.assertEqual(mgr.get_status()["phase"], "done")
+        # Cursor 30 was NOT reset to 0 (items 10 and 30 were NOT re-pushed; only phone-uploaded item got local id 31)
+        pushed_mids = [int(it["msg_id"]) for it in pushed_batches]
+        self.assertNotIn(1010, pushed_mids)
+        self.assertNotIn(1030, pushed_mids)
+
+        # Verify PC SQLite absorbed all 6 months of phone activity:
+        with db.get_conn() as conn:
+            rows_by_mid = {int(r["msg_id"]): dict(r) for r in conn.execute("SELECT * FROM items").fetchall()}
+            alb_names = {str(r["name"]) for r in conn.execute("SELECT name FROM albums").fetchall()}
+        self.assertNotIn(1020, rows_by_mid, "Purged phone photo must be deleted from PC DB, not resurrected")
+        self.assertEqual(rows_by_mid[1010]["is_favorite"], 1)
+        self.assertEqual(rows_by_mid[1010]["tags"], "#море #отпуск")
+        self.assertTrue(any(r["filename"] == "PHONE_NEW.JPG" for r in rows_by_mid.values()))
+        self.assertIn("Summer", alb_names)
+        self.assertNotIn("OldTrip", alb_names)
+
+        # 4) Scenario B: Total disaster recovery on a brand-new PC using base .db + phone .json.gz together!
+        import base64 as b64mod
+        phone_gz_bytes = b64mod.b64decode(out["sentPhoneBackups"][0]["b64"])
+        phone_gz_name = out["sentPhoneBackups"][0]["name"]
+        local_client = TestClient(server.app, client=("127.0.0.1", 50000))
+        r_restore = local_client.post(
+            "/api/backup/restore",
+            headers={"X-Requested-With": "TGSmartCloud"},
+            files=[
+                ("files", ("tg_cloud_backup_2026-12-27_12-00.db", base_bkp_path.read_bytes(), "application/octet-stream")),
+                ("files", (phone_gz_name, phone_gz_bytes, "application/gzip")),
+            ],
+        )
+        self.assertEqual(r_restore.status_code, 200, r_restore.text)
+        self.assertGreater(r_restore.json().get("phone_changes_applied", 0), 0)
+
+        with db.get_conn() as conn:
+            restored_by_mid = {int(r["msg_id"]): dict(r) for r in conn.execute("SELECT * FROM items").fetchall()}
+            restored_albs = {str(r["name"]) for r in conn.execute("SELECT name FROM albums").fetchall()}
+        self.assertNotIn(1020, restored_by_mid)
+        self.assertEqual(restored_by_mid[1010]["is_favorite"], 1)
+        self.assertEqual(restored_by_mid[1010]["tags"], "#море #отпуск")
+        self.assertTrue(any(r["filename"] == "PHONE_NEW.JPG" for r in restored_by_mid.values()))
+        self.assertIn("Summer", restored_albs)
+        self.assertNotIn("OldTrip", restored_albs)
 
 
 if __name__ == "__main__":

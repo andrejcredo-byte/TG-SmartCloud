@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import calendar
+import json
 import os
 import re
 import sqlite3
 import tempfile
 import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -222,6 +224,7 @@ def init_db() -> None:
             "ALTER TABLE items ADD COLUMN dhash TEXT",
             "ALTER TABLE items ADD COLUMN live_video_id INTEGER",
             "ALTER TABLE items ADD COLUMN deleted_at TEXT",
+            "ALTER TABLE items ADD COLUMN local_updated_at INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE heavy_pending ADD COLUMN source_mode TEXT NOT NULL DEFAULT 'heavy_dir'",
             "ALTER TABLE heavy_pending ADD COLUMN prepared INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE heavy_pending ADD COLUMN folder_album TEXT",
@@ -472,9 +475,10 @@ def restore_database_safely(src_sqlite_path: Path, archive_dir: Path) -> Dict[st
 
         # Apply any newer schema migrations / columns / indexes on top of restored DB
         init_db()
-        # Security: never carry over local_path entries from a restored backup into the local heavy clipboard queue
+        # Security: never carry over local_path entries or stale cloud sync cursors from a restored backup
         with get_conn() as conn:
             conn.execute("DELETE FROM heavy_pending")
+            conn.execute("DELETE FROM db_meta WHERE key LIKE 'cloud_sync_%'")
         return {
             "archived": archived_path.name if archived_path else None,
             "restored_items": info["total_items"],
@@ -1089,36 +1093,99 @@ def list_albums() -> List[Dict[str, Any]]:
         return [dict(r) for r in rows]
 
 
+def _get_json_meta_list(conn: sqlite3.Connection, key: str) -> List[Any]:
+    row = conn.execute("SELECT value FROM db_meta WHERE key = ?", (key,)).fetchone()
+    if not row or not row["value"]:
+        return []
+    try:
+        val = json.loads(str(row["value"]))
+        return val if isinstance(val, list) else []
+    except Exception:
+        return []
+
+
+def _set_json_meta_list(conn: sqlite3.Connection, key: str, items: List[Any]) -> None:
+    if not items:
+        conn.execute("DELETE FROM db_meta WHERE key = ?", (key,))
+    else:
+        conn.execute(
+            "INSERT OR REPLACE INTO db_meta (key, value) VALUES (?, ?)",
+            (key, json.dumps(items, ensure_ascii=False)),
+        )
+
+
+def get_cloud_album_deltas() -> Tuple[List[str], List[Dict[str, Any]]]:
+    with get_conn() as conn:
+        del_albs = [str(x) for x in _get_json_meta_list(conn, "cloud_sync_deleted_albums") if str(x).strip()]
+        rem_items = [
+            x for x in _get_json_meta_list(conn, "cloud_sync_removed_album_items")
+            if isinstance(x, dict) and x.get("album_name") and int(x.get("item_msg_id") or 0) > 0
+        ]
+        return del_albs, rem_items
+
+
+def clear_cloud_album_deltas() -> None:
+    with write_conn() as conn:
+        conn.execute("DELETE FROM db_meta WHERE key IN ('cloud_sync_deleted_albums', 'cloud_sync_removed_album_items')")
+
+
 def create_album(name: str) -> Dict[str, Any]:
     clean = name.strip()
     if not clean:
         from .i18n import bt
 
         raise ValueError(bt("err_album_empty"))
-    with get_conn() as conn:
+    with write_conn() as conn:
         conn.execute("INSERT OR IGNORE INTO albums (name) VALUES (?)", (clean,))
+        del_albs = [x for x in _get_json_meta_list(conn, "cloud_sync_deleted_albums") if x != clean]
+        _set_json_meta_list(conn, "cloud_sync_deleted_albums", del_albs)
         _bump_db_revision(conn)
         row = conn.execute("SELECT id, name FROM albums WHERE name = ?", (clean,)).fetchone()
         return dict(row)
 
 
 def delete_album(album_id: int) -> None:
-    with get_conn() as conn:
+    with write_conn() as conn:
+        row = conn.execute("SELECT name FROM albums WHERE id = ?", (album_id,)).fetchone()
         conn.execute("DELETE FROM album_items WHERE album_id = ?", (album_id,))
         conn.execute("DELETE FROM albums WHERE id = ?", (album_id,))
+        if row and row["name"]:
+            alb_name = str(row["name"])
+            del_albs = [x for x in _get_json_meta_list(conn, "cloud_sync_deleted_albums") if x != alb_name]
+            del_albs.append(alb_name)
+            _set_json_meta_list(conn, "cloud_sync_deleted_albums", del_albs)
+            rem_items = [
+                x for x in _get_json_meta_list(conn, "cloud_sync_removed_album_items")
+                if isinstance(x, dict) and x.get("album_name") != alb_name
+            ]
+            _set_json_meta_list(conn, "cloud_sync_removed_album_items", rem_items)
         _bump_db_revision(conn)
 
 
 def add_items_to_album(album_id: int, item_ids: List[int]) -> int:
     added = 0
-    with get_conn() as conn:
+    with write_conn() as conn:
+        alb = conn.execute("SELECT name FROM albums WHERE id = ?", (album_id,)).fetchone()
+        alb_name = str(alb["name"]) if (alb and alb["name"]) else ""
+        added_mids: set[int] = set()
         for iid in item_ids:
             cur = conn.execute(
                 "INSERT OR IGNORE INTO album_items (album_id, item_id) VALUES (?, ?)",
                 (album_id, iid),
             )
-            added += cur.rowcount
+            if cur.rowcount:
+                added += cur.rowcount
+                if alb_name:
+                    mr = conn.execute("SELECT msg_id FROM items WHERE id = ?", (iid,)).fetchone()
+                    if mr and mr["msg_id"]:
+                        added_mids.add(int(mr["msg_id"]))
         if added:
+            if alb_name and added_mids:
+                rem_items = [
+                    x for x in _get_json_meta_list(conn, "cloud_sync_removed_album_items")
+                    if not (isinstance(x, dict) and x.get("album_name") == alb_name and int(x.get("item_msg_id") or 0) in added_mids)
+                ]
+                _set_json_meta_list(conn, "cloud_sync_removed_album_items", rem_items)
             _bump_db_revision(conn)
     return added
 
@@ -1127,14 +1194,30 @@ def remove_items_from_album(album_id: int, item_ids: List[int]) -> int:
     if not item_ids:
         return 0
     removed = 0
-    with get_conn() as conn:
+    with write_conn() as conn:
+        alb = conn.execute("SELECT name FROM albums WHERE id = ?", (album_id,)).fetchone()
+        alb_name = str(alb["name"]) if (alb and alb["name"]) else ""
+        removed_mids: List[int] = []
         for iid in item_ids:
             cur = conn.execute(
                 "DELETE FROM album_items WHERE album_id = ? AND item_id = ?",
                 (album_id, iid),
             )
-            removed += cur.rowcount
+            if cur.rowcount:
+                removed += cur.rowcount
+                if alb_name:
+                    mr = conn.execute("SELECT msg_id FROM items WHERE id = ?", (iid,)).fetchone()
+                    if mr and mr["msg_id"]:
+                        removed_mids.append(int(mr["msg_id"]))
         if removed:
+            if alb_name and removed_mids:
+                rem_items = [x for x in _get_json_meta_list(conn, "cloud_sync_removed_album_items") if isinstance(x, dict)]
+                existing_pairs = {(str(x.get("album_name")), int(x.get("item_msg_id") or 0)) for x in rem_items}
+                for mid in removed_mids:
+                    if (alb_name, mid) not in existing_pairs:
+                        rem_items.append({"album_name": alb_name, "item_msg_id": mid})
+                        existing_pairs.add((alb_name, mid))
+                _set_json_meta_list(conn, "cloud_sync_removed_album_items", rem_items)
             _bump_db_revision(conn)
     return removed
 
@@ -1243,9 +1326,11 @@ def has_other_item_with_thumb(thumb_path: str, exclude_ids: List[int]) -> bool:
 def _mark_ids_dirty(conn: sqlite3.Connection, item_ids: List[int]) -> None:
     if not item_ids:
         return
+    now_sec = int(time.time())
     msg_ids: List[int] = []
     for chunk in _iter_id_chunks([int(i) for i in item_ids]):
         ph = ",".join("?" for _ in chunk)
+        conn.execute(f"UPDATE items SET local_updated_at = ? WHERE id IN ({ph})", [now_sec, *chunk])
         rows = conn.execute(f"SELECT msg_id FROM items WHERE id IN ({ph})", chunk).fetchall()
         msg_ids.extend(int(r["msg_id"]) for r in rows if r["msg_id"])
     _append_meta_msg_ids(conn, "cloud_sync_dirty_msg_ids", msg_ids)
@@ -1260,7 +1345,10 @@ def toggle_favorite(item_id: int) -> Optional[bool]:
         if not row:
             return None
         new_val = 0 if row["is_favorite"] else 1
-        conn.execute("UPDATE items SET is_favorite = ? WHERE id = ?", (new_val, item_id))
+        conn.execute(
+            "UPDATE items SET is_favorite = ?, local_updated_at = ? WHERE id = ?",
+            (new_val, int(time.time()), item_id),
+        )
         if row["msg_id"]:
             _append_meta_msg_ids(conn, "cloud_sync_dirty_msg_ids", [int(row["msg_id"])])
         _bump_db_revision(conn)
@@ -1376,10 +1464,14 @@ def list_trash_items() -> List[Dict[str, Any]]:
 
 def restore_trash_items(item_ids: Optional[List[int]] = None) -> int:
     """Restores specified items (+ paired live_video_id) or all trashed items back to gallery."""
-    with get_conn() as conn:
+    now_sec = int(time.time())
+    with write_conn() as conn:
         if item_ids is None:
             msg_rows = conn.execute("SELECT msg_id FROM items WHERE deleted_at IS NOT NULL").fetchall()
-            cur = conn.execute("UPDATE items SET deleted_at = NULL WHERE deleted_at IS NOT NULL")
+            cur = conn.execute(
+                "UPDATE items SET deleted_at = NULL, local_updated_at = ? WHERE deleted_at IS NOT NULL",
+                (now_sec,),
+            )
             if cur.rowcount:
                 _append_meta_msg_ids(conn, "cloud_sync_dirty_msg_ids", [int(r["msg_id"]) for r in msg_rows if r["msg_id"]])
                 _bump_db_revision(conn)
@@ -1391,14 +1483,309 @@ def restore_trash_items(item_ids: Optional[List[int]] = None) -> int:
         for chunk in _iter_id_chunks(expanded):
             placeholders = ",".join("?" for _ in chunk)
             cur = conn.execute(
-                f"UPDATE items SET deleted_at = NULL WHERE id IN ({placeholders}) AND deleted_at IS NOT NULL",
-                chunk,
+                f"UPDATE items SET deleted_at = NULL, local_updated_at = ? WHERE id IN ({placeholders}) AND deleted_at IS NOT NULL",
+                [now_sec, *chunk],
             )
             total_restored += int(cur.rowcount or 0)
         if total_restored:
             _mark_ids_dirty(conn, expanded)
             _bump_db_revision(conn)
         return total_restored
+
+
+def apply_cloud_changes_payload(payload: Dict[str, Any], clock_offset_sec: int = 0) -> Dict[str, int]:
+    """Applies compacted phone mutations (from /api/sync/changes or tg_cloud_phone_backup_*.json.gz) onto local SQLite."""
+    from .config import THUMBS_DIR
+
+    item_changes = payload.get("item_changes") if isinstance(payload.get("item_changes"), list) else []
+    album_changes = payload.get("album_changes") if isinstance(payload.get("album_changes"), list) else []
+    similar_changes = payload.get("similar_changes") if isinstance(payload.get("similar_changes"), list) else []
+    albums_snapshot = payload.get("albums_snapshot") if isinstance(payload.get("albums_snapshot"), list) else []
+
+    applied_items = 0
+    purged_items = 0
+    uploaded_items = 0
+    applied_albums = 0
+    applied_similar = 0
+    thumbs_to_unlink: List[str] = []
+    handled_dirty_mids: List[int] = []
+    handled_deleted_mids: List[int] = []
+
+    with write_conn() as conn:
+        dirty_row = conn.execute("SELECT value FROM db_meta WHERE key = 'cloud_sync_dirty_msg_ids'").fetchone()
+        dirty_set = {
+            int(p.strip()) for p in str(dirty_row["value"] if dirty_row else "").split(",") if p.strip().isdigit()
+        }
+        del_row = conn.execute("SELECT value FROM db_meta WHERE key = 'cloud_sync_deleted_msg_ids'").fetchone()
+        local_deleted_set = {
+            int(p.strip()) for p in str(del_row["value"] if del_row else "").split(",") if p.strip().isdigit()
+        }
+
+        pending_live_links: List[Tuple[int, int]] = []
+        for chg in item_changes:
+            if not isinstance(chg, dict):
+                continue
+            mid = int(chg.get("msg_id") or 0)
+            if mid <= 0:
+                continue
+            op = str(chg.get("op") or "patch")
+            cloud_ts = int(chg.get("updated_at") or 0)
+
+            if op == "purge":
+                row = conn.execute("SELECT id, thumb_path FROM items WHERE msg_id = ?", (mid,)).fetchone()
+                if row:
+                    iid = int(row["id"])
+                    t_path = str(row["thumb_path"] or "").strip()
+                    conn.execute("DELETE FROM album_items WHERE item_id = ?", (iid,))
+                    conn.execute("DELETE FROM similar_ignored WHERE item_id = ?", (iid,))
+                    conn.execute("UPDATE items SET live_video_id = NULL WHERE live_video_id = ?", (iid,))
+                    conn.execute("DELETE FROM items WHERE id = ?", (iid,))
+                    if t_path:
+                        other = conn.execute("SELECT 1 FROM items WHERE thumb_path = ? LIMIT 1", (t_path,)).fetchone()
+                        if not other:
+                            thumbs_to_unlink.append(t_path)
+                    purged_items += 1
+                handled_dirty_mids.append(mid)
+                handled_deleted_mids.append(mid)
+
+            elif op == "upload":
+                if mid in local_deleted_set:
+                    continue
+                it = chg.get("item") if isinstance(chg.get("item"), dict) else {}
+                topic_obj = it.get("topic") if isinstance(it.get("topic"), dict) else {}
+                tid = int(it.get("topic_id") or topic_obj.get("topic_id") or 0)
+                if tid <= 0:
+                    continue
+                t_title = str(topic_obj.get("title") or "").strip() or f"Topic {tid}"
+                t_kind = str(topic_obj.get("kind") or "month")
+                t_year = int(topic_obj["year"]) if topic_obj.get("year") is not None else None
+                t_month = int(topic_obj["month"]) if topic_obj.get("month") is not None else None
+                conn.execute(
+                    """INSERT INTO topics (topic_id, title, kind, year, month)
+                       VALUES (?, ?, ?, ?, ?)
+                       ON CONFLICT(topic_id) DO UPDATE SET
+                         title = COALESCE(NULLIF(excluded.title, ''), topics.title),
+                         kind = COALESCE(excluded.kind, topics.kind),
+                         year = COALESCE(excluded.year, topics.year),
+                         month = COALESCE(excluded.month, topics.month)""",
+                    (tid, t_title, t_kind, t_year, t_month),
+                )
+                existing_item = conn.execute(
+                    "SELECT id, thumb_path, local_updated_at FROM items WHERE msg_id = ?", (mid,)
+                ).fetchone()
+                keep_local_edits = False
+                if existing_item and mid in dirty_set:
+                    local_adj = int(existing_item["local_updated_at"] or 0) + int(clock_offset_sec)
+                    if local_adj > cloud_ts > 0:
+                        keep_local_edits = True
+                default_thumb = (
+                    existing_item["thumb_path"]
+                    if (existing_item and existing_item["thumb_path"])
+                    else f"cloud_{mid}.jpg"
+                )
+                fav_val = 1 if chg.get("is_favorite", it.get("is_favorite")) else 0
+                tags_val = str(chg.get("tags") if "tags" in chg else (it.get("tags") or ""))
+                del_val = chg.get("deleted_at") if "deleted_at" in chg else it.get("deleted_at")
+                if not (existing_item and keep_local_edits):
+                    conn.execute(
+                        """INSERT INTO items (
+                             msg_id, topic_id, filename, media_type, mime_type, file_size,
+                             sha256, width, height, taken_at, is_screenshot, is_favorite,
+                             tags, thumb_path, duration, camera, gps_lat, gps_lon,
+                             bot_file_id, thumb_file_id, dhash, uploaded_at, deleted_at
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)
+                           ON CONFLICT(msg_id) DO UPDATE SET
+                             topic_id = excluded.topic_id,
+                             filename = excluded.filename,
+                             media_type = excluded.media_type,
+                             mime_type = COALESCE(excluded.mime_type, items.mime_type),
+                             file_size = CASE WHEN excluded.file_size > 0 THEN excluded.file_size ELSE items.file_size END,
+                             is_favorite = excluded.is_favorite,
+                             tags = excluded.tags,
+                             bot_file_id = COALESCE(excluded.bot_file_id, items.bot_file_id),
+                             thumb_file_id = COALESCE(excluded.thumb_file_id, items.thumb_file_id),
+                             deleted_at = excluded.deleted_at""",
+                        (
+                            mid,
+                            tid,
+                            str(it.get("filename") or f"photo_{mid}.jpg"),
+                            str(it.get("media_type") or "photo"),
+                            it.get("mime_type"),
+                            int(it.get("file_size") or 0),
+                            it.get("sha256"),
+                            it.get("width"),
+                            it.get("height"),
+                            str(it.get("taken_at") or datetime.now(timezone.utc).isoformat(timespec="seconds")[:19]),
+                            1 if it.get("is_screenshot") else 0,
+                            fav_val,
+                            tags_val,
+                            default_thumb,
+                            it.get("duration"),
+                            it.get("camera"),
+                            it.get("gps_lat"),
+                            it.get("gps_lon"),
+                            it.get("bot_file_id"),
+                            it.get("thumb_file_id"),
+                            it.get("dhash"),
+                            it.get("uploaded_at"),
+                            del_val,
+                        ),
+                    )
+                    handled_dirty_mids.append(mid)
+                    uploaded_items += 1
+                lv_mid = int(it.get("live_video_msg_id") or 0)
+                if lv_mid > 0:
+                    pending_live_links.append((mid, lv_mid))
+
+            else:  # op == "patch"
+                row = conn.execute(
+                    "SELECT id, local_updated_at FROM items WHERE msg_id = ?", (mid,)
+                ).fetchone()
+                if not row:
+                    continue
+                if mid in dirty_set and cloud_ts > 0:
+                    local_adj = int(row["local_updated_at"] or 0) + int(clock_offset_sec)
+                    if local_adj > cloud_ts:
+                        continue
+                conn.execute(
+                    "UPDATE items SET is_favorite = ?, tags = ?, deleted_at = ? WHERE id = ?",
+                    (
+                        1 if chg.get("is_favorite") else 0,
+                        str(chg.get("tags") or ""),
+                        chg.get("deleted_at") or None,
+                        int(row["id"]),
+                    ),
+                )
+                handled_dirty_mids.append(mid)
+                applied_items += 1
+
+        for photo_mid, video_mid in pending_live_links:
+            v_row = conn.execute("SELECT id FROM items WHERE msg_id = ?", (video_mid,)).fetchone()
+            if v_row:
+                conn.execute(
+                    "UPDATE items SET live_video_id = ? WHERE msg_id = ?",
+                    (int(v_row["id"]), photo_mid),
+                )
+
+        if album_changes:
+            del_albs_meta = [str(x) for x in _get_json_meta_list(conn, "cloud_sync_deleted_albums")]
+            for achg in album_changes:
+                if not isinstance(achg, dict):
+                    continue
+                aop = str(achg.get("op") or "")
+                aname = str(achg.get("album_name") or "").strip()
+                if not aname:
+                    continue
+                if aop == "album_upsert":
+                    conn.execute(
+                        "INSERT OR IGNORE INTO albums (name, created_at) VALUES (?, COALESCE(?, CURRENT_TIMESTAMP))",
+                        (aname, achg.get("created_at")),
+                    )
+                    del_albs_meta = [x for x in del_albs_meta if x != aname]
+                    applied_albums += 1
+                elif aop == "album_delete":
+                    arow = conn.execute("SELECT id FROM albums WHERE name = ?", (aname,)).fetchone()
+                    if arow:
+                        conn.execute("DELETE FROM album_items WHERE album_id = ?", (int(arow["id"]),))
+                        conn.execute("DELETE FROM albums WHERE id = ?", (int(arow["id"]),))
+                        applied_albums += 1
+                elif aop in ("item_add", "item_remove"):
+                    mid = int(achg.get("msg_id") or 0)
+                    if mid <= 0:
+                        continue
+                    irow = conn.execute("SELECT id FROM items WHERE msg_id = ?", (mid,)).fetchone()
+                    if not irow:
+                        continue
+                    if aop == "item_add":
+                        conn.execute("INSERT OR IGNORE INTO albums (name) VALUES (?)", (aname,))
+                        arow = conn.execute("SELECT id FROM albums WHERE name = ?", (aname,)).fetchone()
+                        if arow:
+                            conn.execute(
+                                "INSERT OR IGNORE INTO album_items (album_id, item_id) VALUES (?, ?)",
+                                (int(arow["id"]), int(irow["id"])),
+                            )
+                            applied_albums += 1
+                    else:
+                        arow = conn.execute("SELECT id FROM albums WHERE name = ?", (aname,)).fetchone()
+                        if arow:
+                            conn.execute(
+                                "DELETE FROM album_items WHERE album_id = ? AND item_id = ?",
+                                (int(arow["id"]), int(irow["id"])),
+                            )
+                            applied_albums += 1
+            _set_json_meta_list(conn, "cloud_sync_deleted_albums", del_albs_meta)
+        elif albums_snapshot:
+            for asnap in albums_snapshot:
+                if not isinstance(asnap, dict):
+                    continue
+                aname = str(asnap.get("name") or "").strip()
+                if not aname:
+                    continue
+                conn.execute(
+                    "INSERT OR IGNORE INTO albums (name, created_at) VALUES (?, COALESCE(?, CURRENT_TIMESTAMP))",
+                    (aname, asnap.get("created_at")),
+                )
+                arow = conn.execute("SELECT id FROM albums WHERE name = ?", (aname,)).fetchone()
+                if arow and isinstance(asnap.get("items"), list):
+                    for entry in asnap["items"]:
+                        mid = int((entry.get("msg_id") if isinstance(entry, dict) else entry) or 0)
+                        if mid > 0:
+                            irow = conn.execute("SELECT id FROM items WHERE msg_id = ?", (mid,)).fetchone()
+                            if irow:
+                                conn.execute(
+                                    "INSERT OR IGNORE INTO album_items (album_id, item_id) VALUES (?, ?)",
+                                    (int(arow["id"]), int(irow["id"])),
+                                )
+                                applied_albums += 1
+
+        for schg in similar_changes:
+            mid = int((schg.get("msg_id") if isinstance(schg, dict) else schg) or 0)
+            if mid <= 0:
+                continue
+            irow = conn.execute("SELECT id FROM items WHERE msg_id = ?", (mid,)).fetchone()
+            if irow:
+                conn.execute("INSERT OR IGNORE INTO similar_ignored (item_id) VALUES (?)", (int(irow["id"]),))
+                applied_similar += 1
+
+        if handled_dirty_mids:
+            rem_dirty = sorted(dirty_set - set(handled_dirty_mids))
+            if rem_dirty:
+                conn.execute(
+                    "INSERT OR REPLACE INTO db_meta (key, value) VALUES ('cloud_sync_dirty_msg_ids', ?)",
+                    (",".join(str(x) for x in rem_dirty),),
+                )
+            else:
+                conn.execute("DELETE FROM db_meta WHERE key = 'cloud_sync_dirty_msg_ids'")
+        if handled_deleted_mids:
+            rem_del = sorted(local_deleted_set - set(handled_deleted_mids))
+            if rem_del:
+                conn.execute(
+                    "INSERT OR REPLACE INTO db_meta (key, value) VALUES ('cloud_sync_deleted_msg_ids', ?)",
+                    (",".join(str(x) for x in rem_del),),
+                )
+            else:
+                conn.execute("DELETE FROM db_meta WHERE key = 'cloud_sync_deleted_msg_ids'")
+
+        total_changes = applied_items + purged_items + uploaded_items + applied_albums + applied_similar
+        if total_changes > 0:
+            _bump_db_revision(conn)
+
+    for t_name in thumbs_to_unlink:
+        safe = Path(t_name).name
+        if safe:
+            try:
+                (THUMBS_DIR / safe).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    return {
+        "applied_items": applied_items,
+        "purged_items": purged_items,
+        "uploaded_items": uploaded_items,
+        "applied_albums": applied_albums,
+        "applied_similar": applied_similar,
+        "total_applied": applied_items + purged_items + uploaded_items + applied_albums + applied_similar,
+    }
 
 
 def get_trash_items_for_purge(
