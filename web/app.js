@@ -666,6 +666,9 @@ function updateToolsAndLocalUI(data) {
     if ($("directUploadBlock")) {
       $("directUploadBlock").classList.toggle("hidden", !isRemote);
     }
+    if ($("cloudUploadNotice")) {
+      $("cloudUploadNotice").classList.toggle("hidden", !state.cloudMode);
+    }
     if (state.cloudMode) {
       if ($("dropzoneTitle")) $("dropzoneTitle").textContent = t("upload.dropTitleCloud");
       if ($("dropzoneSub")) $("dropzoneSub").textContent = t("upload.dropSubCloud");
@@ -692,12 +695,19 @@ function updateToolsAndLocalUI(data) {
   state.heavySummary = heavy;
   if ($("heavyFilesCountBadge")) $("heavyFilesCountBadge").textContent = String(heavyCnt);
   state.heavyTopicTitle = heavy.topic_title || (getUiLang() === "en" ? "📥 Files > 50 MB" : "📥 Файлы более 50 МБ");
+  const prevRestoreCloudHint = Boolean(state._lastRestoreCloudHint);
+  const restoreCloudHint = Boolean(heavy.restore_cloud_hint && !heavy.running);
+  state._lastRestoreCloudHint = restoreCloudHint;
+  if (restoreCloudHint && !prevRestoreCloudHint) {
+    showToast(t("upload.heavyRestoreCloudToast"), 8000);
+  }
+  const hasWebhookConflict = Boolean(heavy.webhook_conflict && !heavy.running);
   if ($("heavyBox")) {
-    $("heavyBox").classList.toggle("hidden", heavyCnt <= 0 && !heavy.running);
+    $("heavyBox").classList.toggle("hidden", heavyCnt <= 0 && !heavy.running && !restoreCloudHint);
   }
   const isMacHost = state.hostPlatform === "darwin";
   if ($("heavyStatusText")) {
-    if (heavy.status_text && (heavy.running || heavy.done > 0 || heavy.pending > 0)) {
+    if (heavy.status_text && (heavy.running || heavy.done > 0 || heavy.pending > 0 || hasWebhookConflict || restoreCloudHint)) {
       $("heavyStatusText").textContent = heavy.status_text;
     } else {
       $("heavyStatusText").innerHTML = t("upload.heavyDesc", { topic: escapeHtml(state.heavyTopicTitle) });
@@ -736,11 +746,16 @@ function updateToolsAndLocalUI(data) {
       $("heavyLastEvent").classList.add("hidden");
     }
   }
+  if ($("heavyRestoreCloudNote")) {
+    $("heavyRestoreCloudNote").classList.toggle("hidden", !restoreCloudHint);
+  }
   if ($("prepareHeavyBtn")) {
-    const showPrepare = !heavy.running;
+    const showPrepare = !heavy.running && heavyCnt > 0;
     $("prepareHeavyBtn").classList.toggle("hidden", !showPrepare);
     $("prepareHeavyBtn").disabled = Boolean(heavy.running);
-    $("prepareHeavyBtn").textContent = heavy.running ? t("upload.heavyRunningBtn") : t("upload.heavyPrepareBtn");
+    $("prepareHeavyBtn").textContent = heavy.running
+      ? t("upload.heavyRunningBtn")
+      : (hasWebhookConflict ? t("upload.heavySwitchBtn") : t("upload.heavyPrepareBtn"));
   }
   if ($("copyHeavyBatchBtn")) {
     const copyBtn = $("copyHeavyBatchBtn");
@@ -5925,12 +5940,43 @@ function bindEvents() {
   if ($("prepareHeavyBtn")) {
     $("prepareHeavyBtn").onclick = async () => {
       const btn = $("prepareHeavyBtn");
-      const prevLabel = t("upload.heavyPrepareBtn");
+      const knownConflict = Boolean(state.heavySummary && state.heavySummary.webhook_conflict);
+      const runPrepare = async (switchFromWebhook) => {
+        const res = await api("/api/heavy/prepare", {
+          method: "POST",
+          body: JSON.stringify({ switch_from_webhook: Boolean(switchFromWebhook) }),
+        });
+        return res;
+      };
+      let switchNow = false;
+      if (knownConflict) {
+        const confirmed = await uiConfirm(t("upload.heavySwitchMsg"), {
+          title: t("upload.heavySwitchTitle"),
+          confirmText: t("upload.heavySwitchBtn"),
+        });
+        if (!confirmed) return;
+        switchNow = true;
+      }
+      const prevLabel = knownConflict ? t("upload.heavySwitchBtn") : t("upload.heavyPrepareBtn");
       btn.disabled = true;
       btn.textContent = t("upload.heavyPreparingBtn");
       let started = false;
       try {
-        const res = await api("/api/heavy/prepare", { method: "POST" });
+        let res = await runPrepare(switchNow);
+        if (!res.ok && res.webhook_conflict && !switchNow) {
+          await pollBackgroundStatus();
+          const confirmed = await uiConfirm(t("upload.heavySwitchMsg"), {
+            title: t("upload.heavySwitchTitle"),
+            confirmText: t("upload.heavySwitchBtn"),
+          });
+          if (!confirmed) return;
+          res = await runPrepare(true);
+        }
+        if (!res.ok) {
+          showToast(res.detail || t("err.action"), 6500);
+          await pollBackgroundStatus();
+          return;
+        }
         if (res.count === 0) {
           showToast(t("upload.heavyEmptyToast"));
         } else {
@@ -5944,7 +5990,9 @@ function bindEvents() {
       } finally {
         if (!started) {
           btn.disabled = false;
-          btn.textContent = prevLabel;
+          btn.textContent = (state.heavySummary && state.heavySummary.webhook_conflict)
+            ? t("upload.heavySwitchBtn")
+            : prevLabel;
         }
       }
     };

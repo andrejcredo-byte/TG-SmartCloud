@@ -217,7 +217,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "cloud_sync_done_storage_full": "Карточки отправлены, но база превью 500 МБ заполнена ({done} из {total}) — остальные превью сайт возьмёт из Telegram.",
         "cloud_sync_stopped": "Остановлено ({done} из {total}). Прогресс сохранён — можно продолжить позже.",
         "cloud_sync_quota": "За сегодня отправлено {done} из {total} — дневной лимит бесплатного Cloudflare достигнут. Прогресс сохранён: завтра нажмите «Продолжить».",
-        "heavy_webhook_conflict": "Разбор больших файлов приостановлен: к этому боту подключён сайт Cloudflare 24/7 (активен webhook). Откройте сайт позже — он сам вернёт уведомления для входа.",
+        "heavy_webhook_conflict": "К этому боту подключён сайт Cloudflare 24/7. Нажмите «Переключить на ПК и разобрать», чтобы временно передать бота компьютеру. После разбора один раз откройте облачный сайт — вход по кнопке вернётся сам.",
+        "heavy_restore_cloud_note": "Откройте ваш сайт Cloudflare 24/7 один раз, чтобы вернуть кнопки входа в Telegram.",
         "connect_webhook_note": "Бот был подключён к сайту Cloudflare 24/7 — откройте сайт один раз, чтобы вернуть подтверждение входа в боте.",
 
         # Heavy files (>50 MB)
@@ -229,7 +230,10 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "heavy_waiting": "Жду файлы в теме «{topic}» (осталось {count})...",
         "heavy_stopped_left": "Разбор остановлен (осталось {pending})",
         "heavy_stopped": "Разбор больших файлов остановлен",
+        "heavy_stopped_left_restore_cloud": "Разбор остановлен (осталось {pending}). Откройте сайт Cloudflare 24/7 один раз, чтобы вернуть кнопки входа.",
+        "heavy_stopped_restore_cloud": "Разбор остановлен. Откройте сайт Cloudflare 24/7 один раз, чтобы вернуть кнопки входа.",
         "heavy_all_done": "✅ Все большие файлы разобраны!",
+        "heavy_all_done_restore_cloud": "✅ Все большие файлы разобраны! Откройте ваш сайт Cloudflare 24/7 один раз, чтобы вернуть кнопки входа.",
         "heavy_progress": "Разобрано {done} из {total} (осталось {remaining})",
         "heavy_bot_compressed": "⚠️ Этот файл отправлен со сжатием! Удалите его и отправьте заново строго КАК ФАЙЛ (Без сжатия).",
         "heavy_bot_no_match": (
@@ -437,7 +441,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "cloud_sync_done_storage_full": "Records sent, but the 500 MB preview DB is full ({done} of {total}) — remaining previews will load from Telegram.",
         "cloud_sync_stopped": "Stopped ({done} of {total}). Progress is saved — resume anytime.",
         "cloud_sync_quota": "Sent {done} of {total} today — free Cloudflare daily limit reached. Progress is saved: click Resume tomorrow.",
-        "heavy_webhook_conflict": "Large-file sorting paused: your Cloudflare 24/7 site is using this bot (webhook active). Open your cloud site afterward to restore login buttons.",
+        "heavy_webhook_conflict": "Your Cloudflare 24/7 site is using this bot. Click “Switch to PC & sort” to temporarily move the bot to this computer. Once done, open your cloud site once to restore login buttons automatically.",
+        "heavy_restore_cloud_note": "Open your Cloudflare 24/7 site once to restore Telegram login buttons.",
         "connect_webhook_note": "This bot was linked to a Cloudflare 24/7 site — open the site once to restore Telegram login confirmations.",
 
         # Heavy files (>50 MB)
@@ -449,7 +454,10 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "heavy_waiting": "Waiting for files in “{topic}” ({count} remaining)...",
         "heavy_stopped_left": "Sorting stopped ({pending} remaining)",
         "heavy_stopped": "Large-file sorting stopped",
+        "heavy_stopped_left_restore_cloud": "Sorting stopped ({pending} remaining). Open your Cloudflare 24/7 site once to restore login buttons.",
+        "heavy_stopped_restore_cloud": "Sorting stopped. Open your Cloudflare 24/7 site once to restore login buttons.",
         "heavy_all_done": "✅ All large files sorted!",
+        "heavy_all_done_restore_cloud": "✅ All large files sorted! Open your Cloudflare 24/7 site once to restore login buttons.",
         "heavy_progress": "Sorted {done} of {total} ({remaining} remaining)",
         "heavy_bot_compressed": "⚠️ This file was sent compressed! Delete it and resend strictly AS A FILE (Without compression).",
         "heavy_bot_no_match": (

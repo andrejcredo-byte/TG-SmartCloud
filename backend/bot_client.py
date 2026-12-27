@@ -335,6 +335,9 @@ class TGBotManager:
             "topic_title": "",
             "status_text": "",
             "last_event": "",
+            "webhook_conflict": False,
+            "webhook_detached": False,
+            "restore_cloud_hint": False,
         }
 
     def _get_client(self) -> httpx.AsyncClient:
@@ -890,6 +893,9 @@ class TGBotManager:
             self.heavy_state["status_text"] = ""
             self.heavy_state["last_event"] = ""
             self.heavy_state["topic_title"] = ""
+            self.heavy_state["webhook_conflict"] = False
+            self.heavy_state["webhook_detached"] = False
+            self.heavy_state["restore_cloud_hint"] = False
         self._heavy_copied_paths.clear()
 
     def get_active_heavy_topic_title(self) -> str:
@@ -1601,7 +1607,9 @@ class TGBotManager:
             await self.stop_heavy_poller()
         self.heavy_state["pending"] = summary["total_count"]
         if summary["total_count"] == 0:
-            self.heavy_state["status_text"] = ""
+            self.heavy_state["webhook_conflict"] = False
+            if not self.heavy_state.get("restore_cloud_hint"):
+                self.heavy_state["status_text"] = ""
             self.heavy_state["last_event"] = ""
             self._heavy_copied_paths.clear()
         return {"ok": True, "removed": removed, "summary": summary, "heavy": self.heavy_state}
@@ -2518,12 +2526,12 @@ class TGBotManager:
             return None
         return format_telegram_topic_link(int(chat_id), topic_id)
 
-    # --- Heavy files (>49 MB) unified auto-organizer via "📥 Файлы более 50 МБ" ---
-    async def prepare_heavy_inbox(self) -> Dict[str, Any]:
+    # --- Heavy files (>50 MB) unified auto-organizer via "📥 Файлы более 50 МБ" ---
+    async def prepare_heavy_inbox(self, switch_from_webhook: bool = False) -> Dict[str, Any]:
         async with self._heavy_prepare_lock:
-            return await self._prepare_heavy_inbox_locked()
+            return await self._prepare_heavy_inbox_locked(switch_from_webhook=switch_from_webhook)
 
-    async def _prepare_heavy_inbox_locked(self) -> Dict[str, Any]:
+    async def _prepare_heavy_inbox_locked(self, switch_from_webhook: bool = False) -> Dict[str, Any]:
         cfg = load_config()
         token = (cfg.get("bot_token") or "").strip()
         chat_id = cfg.get("bot_chat_id")
@@ -2648,26 +2656,46 @@ class TGBotManager:
         # Always probe getWebhookInfo (safe, non-destructive) so an active Cloudflare webhook is caught even if last_update_id is set
         try:
             wh_info = await self._call(token, "getWebhookInfo", {}, timeout=10.0)
-            if isinstance(wh_info, dict) and str(wh_info.get("url") or "").strip():
-                _log_event(f"Heavy prepare blocked: webhook active ({wh_info.get('url')})")
-                self.heavy_state["status_text"] = bt("heavy_webhook_conflict")
-                return {
-                    "ok": False,
-                    "prepared": prepared,
-                    "topic_id": heavy_topic_id,
-                    "topic_title": active_heavy_title,
-                    "detail": bt("heavy_webhook_conflict"),
-                }
+            wh_url = str(wh_info.get("url") or "").strip() if isinstance(wh_info, dict) else ""
+            if wh_url:
+                if switch_from_webhook:
+                    _log_event(f"Heavy prepare: temporarily clearing active webhook ({wh_url}) at user request.")
+                    await self._call(token, "deleteWebhook", {"drop_pending_updates": False}, timeout=15.0)
+                    self.heavy_state["webhook_conflict"] = False
+                    self.heavy_state["webhook_detached"] = True
+                    self.heavy_state["restore_cloud_hint"] = False
+                else:
+                    _log_event(f"Heavy prepare blocked: webhook active ({wh_url})")
+                    self.heavy_state["webhook_conflict"] = True
+                    self.heavy_state["status_text"] = bt("heavy_webhook_conflict")
+                    return {
+                        "ok": False,
+                        "webhook_conflict": True,
+                        "count": prepared,
+                        "prepared": prepared,
+                        "topic_id": heavy_topic_id,
+                        "topic_title": active_heavy_title,
+                        "detail": bt("heavy_webhook_conflict"),
+                        "heavy": self.heavy_state,
+                    }
         except Exception as e:
             if _is_webhook_conflict_error(e):
+                if switch_from_webhook:
+                    raise
+                self.heavy_state["webhook_conflict"] = True
                 self.heavy_state["status_text"] = bt("heavy_webhook_conflict")
                 return {
                     "ok": False,
+                    "webhook_conflict": True,
+                    "count": prepared,
                     "prepared": prepared,
                     "topic_id": heavy_topic_id,
                     "topic_title": active_heavy_title,
                     "detail": bt("heavy_webhook_conflict"),
+                    "heavy": self.heavy_state,
                 }
+            if switch_from_webhook:
+                raise
 
         # Advance update_id past old updates before listening
         if not cfg.get("last_update_id"):
@@ -2683,13 +2711,17 @@ class TGBotManager:
             except Exception as e:
                 if _is_webhook_conflict_error(e):
                     _log_event(f"Heavy prepare getUpdates conflict (webhook active): {e}")
+                    self.heavy_state["webhook_conflict"] = True
                     self.heavy_state["status_text"] = bt("heavy_webhook_conflict")
                     return {
                         "ok": False,
+                        "webhook_conflict": True,
+                        "count": prepared,
                         "prepared": prepared,
                         "topic_id": heavy_topic_id,
                         "topic_title": active_heavy_title,
                         "detail": bt("heavy_webhook_conflict"),
+                        "heavy": self.heavy_state,
                     }
 
         # Post brief instruction message to the heavy inbox topic — auto-recover deleted or closed heavy topic!
@@ -2758,6 +2790,8 @@ class TGBotManager:
                 "topic_title": active_heavy_title,
                 "status_text": bt("heavy_waiting", topic=active_heavy_title, count=prepared),
                 "last_event": "",
+                "webhook_conflict": False,
+                "restore_cloud_hint": False,
             }
         )
 
@@ -2776,12 +2810,22 @@ class TGBotManager:
             except asyncio.CancelledError:
                 pass
         pending = len(db.list_heavy_pending())
+        detached = bool(self.heavy_state.get("webhook_detached"))
         self.heavy_state["running"] = False
         self.heavy_state["pending"] = pending
         self.heavy_state["topic_title"] = self.get_active_heavy_topic_title()
-        self.heavy_state["status_text"] = (
-            bt("heavy_stopped_left", pending=pending) if pending else bt("heavy_stopped")
-        )
+        self.heavy_state["webhook_detached"] = False
+        self.heavy_state["restore_cloud_hint"] = detached
+        if detached:
+            self.heavy_state["status_text"] = (
+                bt("heavy_stopped_left_restore_cloud", pending=pending)
+                if pending
+                else bt("heavy_stopped_restore_cloud")
+            )
+        else:
+            self.heavy_state["status_text"] = (
+                bt("heavy_stopped_left", pending=pending) if pending else bt("heavy_stopped")
+            )
         return {"ok": True, "heavy": self.heavy_state}
 
     async def _send_heavy_reply(
@@ -2820,10 +2864,21 @@ class TGBotManager:
                 pending_rows = db.list_heavy_pending()
                 self.heavy_state["pending"] = len(pending_rows)
                 if not pending_rows:
-                    await self._send_heavy_reply(
-                        token, int(chat_id), heavy_topic_id, bt("heavy_all_done")
+                    detached = bool(self.heavy_state.get("webhook_detached"))
+                    tg_done_text = (
+                        bt("heavy_all_done") + "\n" + bt("heavy_restore_cloud_note")
+                        if detached
+                        else bt("heavy_all_done")
                     )
-                    self.heavy_state["status_text"] = bt("heavy_all_done")
+                    await self._send_heavy_reply(
+                        token, int(chat_id), heavy_topic_id, tg_done_text
+                    )
+                    self.heavy_state["status_text"] = (
+                        bt("heavy_all_done_restore_cloud") if detached else bt("heavy_all_done")
+                    )
+                    self.heavy_state["webhook_conflict"] = False
+                    self.heavy_state["webhook_detached"] = False
+                    self.heavy_state["restore_cloud_hint"] = detached
                     await asyncio.to_thread(db.pair_live_photos)
                     break
 
@@ -2844,6 +2899,9 @@ class TGBotManager:
                 except Exception as e:
                     if _is_webhook_conflict_error(e):
                         _log_event(f"Heavy getUpdates stopped (webhook active): {e}")
+                        self.heavy_state["webhook_conflict"] = True
+                        self.heavy_state["webhook_detached"] = False
+                        self.heavy_state["restore_cloud_hint"] = False
                         self.heavy_state["status_text"] = bt("heavy_webhook_conflict")
                         break
                     _log_event(f"Heavy getUpdates error: {e}")

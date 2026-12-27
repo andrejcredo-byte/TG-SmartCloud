@@ -990,11 +990,19 @@ def _copy_files_to_clipboard_native(paths: List[Path]) -> None:
     raise RuntimeError(bt("err_copy_clipboard_unsupported"))
 
 
+class HeavyPreparePayload(BaseModel):
+    switch_from_webhook: bool = False
+
+
 @app.post("/api/heavy/prepare")
-async def api_heavy_prepare(request: Request) -> Dict[str, Any]:
+async def api_heavy_prepare(
+    request: Request,
+    payload: Optional[HeavyPreparePayload] = None,
+) -> Dict[str, Any]:
     _require_local_request(request, "action_default")
+    switch_from_webhook = bool(payload.switch_from_webhook) if payload else False
     try:
-        res = await bot_manager.prepare_heavy_inbox()
+        res = await bot_manager.prepare_heavy_inbox(switch_from_webhook=switch_from_webhook)
         summary = await asyncio.to_thread(bot_manager.get_heavy_queue_summary)
         if isinstance(res.get("heavy"), dict):
             res["heavy"] = {**res["heavy"], **summary}

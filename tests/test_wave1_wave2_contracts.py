@@ -96,6 +96,10 @@ class TestWave1Wave2Contracts(unittest.TestCase):
         self.assertIn("bindGridPinchZoom", app_js)
         self.assertIn("batchMoreMenu", idx)
         self.assertIn("menuGalleryOptions", idx)
+        self.assertIn("cloudUploadNotice", idx)
+        self.assertIn("heavyRestoreCloudNote", idx)
+        self.assertIn("switch_from_webhook", app_js)
+        self.assertIn("if (!res.ok)", app_js)
         self.assertRegex(css, r"\.input\s*\{")
         self.assertIn("Content-Type", app_js)
         self.assertIn("formatApiErrorDetail", app_js)
@@ -234,7 +238,59 @@ class TestWave1Wave2Contracts(unittest.TestCase):
              patch.object(mgr, "_call", new=AsyncMock(return_value={"url": "https://my.workers.dev/api/tg-webhook"})):
             res = asyncio.run(mgr.prepare_heavy_inbox())
         self.assertFalse(res.get("ok"))
-        self.assertIn("webhook", str(res.get("detail") or "").lower())
+        self.assertTrue(res.get("webhook_conflict"))
+        self.assertTrue(mgr.heavy_state.get("webhook_conflict"))
+        self.assertIn("cloudflare", str(res.get("detail") or "").lower())
+        self.assertNotIn("webhook", str(res.get("detail") or "").lower())
+
+    def test_heavy_prepare_switch_from_webhook_detaches_and_reminds_on_stop_or_done(self) -> None:
+        mgr = bot_client.TGBotManager()
+        fp = self._tmp_path / "big2.mp4"
+        fp.write_bytes(b"\x00" * 1024)
+        db.upsert_heavy_pending({
+            "local_path": str(fp.resolve()),
+            "filename": "big2.mp4",
+            "norm_name": "big2.mp4",
+            "file_size": 60 * 1024 * 1024,
+            "media_type": "video",
+            "taken_at": "2025-02-01T12:00:00",
+            "source_mode": "external",
+            "prepared": True,
+            "sha256": "cafebabe" * 8,
+            "thumb_path": "y.jpg",
+        })
+        calls = []
+        async def fake_call(token, method, params=None, **kwargs):
+            calls.append(method)
+            if method == "getWebhookInfo":
+                return {"url": "https://my.workers.dev/api/tg-webhook"}
+            if method == "deleteWebhook":
+                return True
+            if method == "sendMessage":
+                return {"message_id": 99}
+            return []
+
+        async def run_flow():
+            with patch.object(mgr, "get_or_create_topic", new=AsyncMock(return_value=777)), \
+                 patch.object(mgr, "_call", side_effect=fake_call):
+                res = await mgr.prepare_heavy_inbox(switch_from_webhook=True)
+                self.assertTrue(res.get("ok"))
+                self.assertIn("deleteWebhook", calls)
+                self.assertFalse(mgr.heavy_state.get("webhook_conflict"))
+                self.assertTrue(mgr.heavy_state.get("webhook_detached"))
+                stop_res = await mgr.stop_heavy_poller()
+                self.assertTrue(stop_res["heavy"].get("restore_cloud_hint"))
+                self.assertFalse(stop_res["heavy"].get("webhook_detached"))
+                self.assertIn("cloudflare", str(stop_res["heavy"].get("status_text") or "").lower())
+
+        asyncio.run(run_flow())
+
+        # Also verify the REST endpoint accepts optional switch_from_webhook JSON payload
+        local = TestClient(server.app)
+        with patch.object(server.bot_manager, "prepare_heavy_inbox", new=AsyncMock(return_value={"ok": False, "webhook_conflict": True, "heavy": {}})) as mock_prep:
+            r = local.post("/api/heavy/prepare", json={"switch_from_webhook": True})
+            self.assertEqual(r.status_code, 200)
+            mock_prep.assert_awaited_once_with(switch_from_webhook=True)
 
 
 if __name__ == "__main__":
