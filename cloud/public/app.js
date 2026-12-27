@@ -6109,10 +6109,14 @@ function bindEvents() {
     btn.textContent = t("backup.savingBtn"); btn.disabled = true;
     try {
       const res = await api("/api/backup", { method: "POST" });
-      if (res && (res.last_backup_ts || res.backup_telegram_url !== undefined)) {
+      if (!res || res.ok === false) {
+        const errMsg = (res && (res.detail || res.error || res.reason)) || t("backup.errFailed");
+        throw new Error(errMsg);
+      }
+      if (res.last_backup_ts || res.backup_telegram_url !== undefined) {
         updateBackupStatusUI(res.last_backup_ts ?? state.lastBackupTs, res.backup_telegram_url);
       }
-      const bkpFile = (res && (res.filename || res.backup_name)) || "Backup";
+      const bkpFile = (res.filename || res.backup_name) || "Backup";
       btn.textContent = t("backup.doneBtn", { file: bkpFile });
       setTimeout(() => { btn.textContent = state.cloudMode ? t("backup.nowBtnCloud") : t("backup.nowBtn"); }, 2500);
     } catch (e) { showToast(e.message, 5000); btn.textContent = defaultLabel; }

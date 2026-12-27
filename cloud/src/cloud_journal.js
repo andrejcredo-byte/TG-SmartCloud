@@ -444,9 +444,12 @@ async function gzipString(text) {
   const bytes = new TextEncoder().encode(text);
   const cs = new CompressionStream("gzip");
   const writer = cs.writable.getWriter();
-  writer.write(bytes);
-  writer.close();
+  const writePromise = (async () => {
+    await writer.write(bytes);
+    await writer.close();
+  })();
   const ab = await new Response(cs.readable).arrayBuffer();
+  await writePromise;
   return new Uint8Array(ab);
 }
 
@@ -728,10 +731,13 @@ export async function runCloudPhoneBackup(env, { force = false, expectedGen = nu
 }
 
 export function scheduleCloudPhoneBackup(env, ctx, gen = null) {
-  if (!ctx || typeof ctx.waitUntil !== "function") return;
+  const target = typeof ctx?.waitUntil === "function"
+    ? ctx
+    : (typeof ctx?.ctx?.waitUntil === "function" ? ctx.ctx : null);
+  if (!target) return;
   const task = (async () => {
     await new Promise((resolve) => setTimeout(resolve, BACKUP_COALESCE_MS));
     await runCloudPhoneBackup(env, { force: false, expectedGen: gen });
   })().catch(() => {});
-  ctx.waitUntil(task);
+  target.waitUntil(task);
 }

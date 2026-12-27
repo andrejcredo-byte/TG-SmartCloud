@@ -403,6 +403,9 @@ class CloudSyncManager:
             # Phase 0: PULL smartphone changes (likes, tags, albums, purges, phone uploads) into local SQLite FIRST
             cloud_latest_seq = int(cloud_state.get("latest_seq") or 0)
             pull_seq = _get_meta_int(META_LAST_PULLED_SEQ)
+            if cloud_latest_seq == 0 and pull_seq > 0:
+                pull_seq = 0
+                db.set_db_meta(META_LAST_PULLED_SEQ, "0")
             if cloud_latest_seq > pull_seq and not self._stop_event.is_set():
                 self._update(phase="pull", message=bt("cloud_sync_pulling"))
                 pull_res = self._pull_from_cloud(base_url, token, cloud_state, http_fn)

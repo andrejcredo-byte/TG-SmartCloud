@@ -929,7 +929,13 @@ export default {
           }
         }
 
-        return await handleApi({ request, env: runtimeEnv, ctx });
+        const bgCtx = ctx && typeof ctx.waitUntil === "function" ? ctx : null;
+        return await handleApi({
+          request,
+          env: runtimeEnv,
+          ctx: bgCtx,
+          waitUntil: bgCtx ? (promise) => bgCtx.waitUntil(promise) : undefined,
+        });
       } catch (e) {
         if (isQuotaError(e)) {
           const isEn = String(request.headers.get("X-Lang") || "").toLowerCase() === "en";

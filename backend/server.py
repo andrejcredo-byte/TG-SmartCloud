@@ -993,9 +993,18 @@ async def api_restore_backup(
         cur_bot_id = cfg.get("bot_id")
         cur_chat_id = cfg.get("bot_chat_id")
         bkp_bot_id = res.get("backup_bot_id") if res else None
-        bkp_chat_id = res.get("backup_chat_id") if res else (phone_json_payloads[0][1].get("chat_id") if phone_json_payloads else None)
+        sqlite_chat_id = res.get("backup_chat_id") if res else None
+        phone_chat_ids = [
+            str(p_payload.get("chat_id")).strip()
+            for _, p_payload in phone_json_payloads
+            if str(p_payload.get("chat_id") or "").strip()
+        ]
         bot_mismatch = bool(cur_bot_id and bkp_bot_id and str(cur_bot_id) != str(bkp_bot_id))
-        chat_mismatch = bool(cur_chat_id and bkp_chat_id and str(cur_chat_id) != str(bkp_chat_id))
+        chat_mismatch = bool(
+            (cur_chat_id and sqlite_chat_id and str(cur_chat_id) != str(sqlite_chat_id))
+            or (cur_chat_id and any(str(cur_chat_id) != pid for pid in phone_chat_ids))
+            or (sqlite_chat_id and any(str(sqlite_chat_id) != pid for pid in phone_chat_ids))
+        )
         warning: Optional[str] = None
         if chat_mismatch:
             warning = bt("warn_backup_diff_chat")

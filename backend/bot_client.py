@@ -2665,7 +2665,11 @@ class TGBotManager:
                     _log_event(f"Heavy prepare: temporarily clearing active webhook ({wh_url}) at user request.")
                     from . import cloud_sync
                     await asyncio.to_thread(cloud_sync.notify_cloud_heavy_mode, True, 7200)
-                    await self._call(token, "deleteWebhook", {"drop_pending_updates": False}, timeout=15.0)
+                    try:
+                        await self._call(token, "deleteWebhook", {"drop_pending_updates": False}, timeout=15.0)
+                    except Exception:
+                        await asyncio.to_thread(cloud_sync.notify_cloud_heavy_mode, False)
+                        raise
                     self.heavy_state["webhook_conflict"] = False
                     self.heavy_state["webhook_detached"] = True
                     self.heavy_state["restore_cloud_hint"] = False

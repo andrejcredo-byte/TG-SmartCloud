@@ -651,6 +651,80 @@ console.log(JSON.stringify({
         self.assertIn("Summer", restored_albs)
         self.assertNotIn("OldTrip", restored_albs)
 
+    def test_worker_waituntil_and_v106_edge_case_fixes(self) -> None:
+        """Regression tests for v1.0.6 audit fixes: Worker waitUntil wiring, backup res.ok check, heavy-mode rollback, mixed-chat restore."""
+        worker_src = (ROOT / "cloud" / "src" / "worker.js").read_text(encoding="utf-8")
+        journal_src = (ROOT / "cloud" / "src" / "cloud_journal.js").read_text(encoding="utf-8")
+        app_src = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        bot_src = (ROOT / "backend" / "bot_client.py").read_text(encoding="utf-8")
+        sync_src = (ROOT / "backend" / "cloud_sync.py").read_text(encoding="utf-8")
+        server_src = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
+
+        self.assertIn("waitUntil: bgCtx ? (promise) => bgCtx.waitUntil(promise) : undefined", worker_src)
+        self.assertIn("await writer.write(bytes);", journal_src)
+        self.assertIn("await writer.close();", journal_src)
+        self.assertIn("typeof ctx?.ctx?.waitUntil === \"function\"", journal_src)
+        self.assertIn("if (!res || res.ok === false)", app_src)
+        self.assertIn('notify_cloud_heavy_mode, False', bot_src)
+        self.assertIn("if cloud_latest_seq == 0 and pull_seq > 0:", sync_src)
+        self.assertIn("phone_chat_ids", server_src)
+
+        # Live Node+SQLite check that worker.fetch actually schedules ctx.waitUntil on favorite & expired /api/trash
+        worker_js_url = (ROOT / "cloud" / "src" / "worker.js").resolve().as_uri()
+        node_script = f"""
+import assert from "node:assert/strict";
+import {{ DatabaseSync }} from "node:sqlite";
+import worker from {json.dumps(worker_js_url)};
+
+function makeD1() {{
+  const sqlite = new DatabaseSync(":memory:");
+  class Stmt {{
+    constructor(sql, args = []) {{ this.sql = sql; this.args = args; }}
+    bind(...args) {{ return new Stmt(this.sql, args); }}
+    async first() {{ return sqlite.prepare(this.sql).get(...this.args) ?? null; }}
+    async all() {{ return {{ results: sqlite.prepare(this.sql).all(...this.args), meta: {{ changes: 0 }} }}; }}
+    async run() {{
+      const i = sqlite.prepare(this.sql).run(...this.args);
+      return {{ success: true, meta: {{ changes: Number(i.changes || 0), last_row_id: Number(i.lastInsertRowid || 0) }} }};
+    }}
+  }}
+  return {{
+    _sqlite: sqlite,
+    prepare: (s) => new Stmt(s),
+    batch: async (ss) => {{ const o = []; for (const s of ss) o.push(await s.run()); return o; }},
+  }};
+}}
+const env = {{
+  DB: makeD1(), THUMBS_DB: makeD1(),
+  BOT_TOKEN: "12345:TEST", CHAT_ID: "-100999888",
+  OWNER_PHONE: "+15550001122", AUTH_SECRET: "a".repeat(32),
+  SYNC_TOKEN: "s", TG_WEBHOOK_SECRET: "w",
+  ASSETS: {{ fetch: async () => new Response("ok") }},
+}};
+let wu = 0;
+const ctx = {{ waitUntil() {{ wu++; }} }};
+const hdr = {{ Origin: "https://t.workers.dev", "Content-Type": "application/json" }};
+const req = (p, o = {{}}) => worker.fetch(new Request("https://t.workers.dev" + p, {{ method: o.method || "GET", headers: {{ ...hdr, ...(o.headers || {{}}) }}, body: o.body ? JSON.stringify(o.body) : undefined }}), env, ctx);
+const iat = Math.floor(Date.now() / 1000);
+const payload = `${{iat}}.${{iat + 3600}}`;
+const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.AUTH_SECRET), {{ name: "HMAC", hash: "SHA-256" }}, false, ["sign"]);
+const sig = [...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const cookie = `tg_cloud_session=${{payload}}.${{sig}}`;
+await req("/api/sync/topics", {{ method: "POST", headers: {{ "X-Sync-Token": "s" }}, body: {{ topics: [{{ topic_id: 10, title: "2026 Dec", kind: "month", year: 2026, month: 12 }}] }} }});
+await req("/api/sync/items", {{ method: "POST", headers: {{ "X-Sync-Token": "s" }}, body: {{ items: [{{ id: 1, msg_id: 501, topic_id: 10, filename: "a.jpg", media_type: "photo", file_size: 100, taken_at: "2026-12-01T10:00:00" }}] }} }});
+wu = 0;
+const rFav = await req("/api/items/1/favorite", {{ method: "POST", headers: {{ Cookie: cookie }} }});
+assert.equal(rFav.status, 200);
+assert.equal(wu, 1, "expected auto-backup waitUntil to fire on favorite");
+env.DB._sqlite.prepare("UPDATE items SET deleted_at = ? WHERE id = 1").run(new Date(Date.now() - 30 * 3600 * 1000).toISOString().slice(0, 19));
+wu = 0;
+const rTrash = await req("/api/trash", {{ headers: {{ Cookie: cookie }} }});
+assert.equal(rTrash.status, 200);
+assert.equal(wu, 1, "expected lazy trash purge waitUntil to fire on /api/trash");
+"""
+        proc = subprocess.run(["node", "--input-type=module", "-e", node_script], capture_output=True, text=True, timeout=15)
+        self.assertEqual(proc.returncode, 0, f"node waitUntil check failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()
