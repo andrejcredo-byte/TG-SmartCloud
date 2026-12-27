@@ -86,13 +86,13 @@ Download **[`TG-SmartCloud.zip` from Releases](https://github.com/andrejcredo-by
 <br />
 
 1. **Install Python 3.12–3.14:** download the lightweight `.pkg` installer (~40 MB) from **[python.org/downloads/macos](https://www.python.org/downloads/macos/)** and install it like a normal app.  
-   *(This avoids downloading 700 MB of Xcode Command Line Tools on a clean Mac.)*
+   *(This avoids downloading 700 MB of Xcode Command Line Tools on a clean Mac. If Python 3.10+ is already installed, you can skip this step.)*
 2. Extract `TG-SmartCloud.zip` to a permanent folder, e.g. `~/TG-SmartCloud`.
-3. **Allow launching (macOS Sequoia 15+):** open **Terminal**, type the command below *(with a trailing space!)*, drag the extracted `TG-SmartCloud` folder into Terminal, and press **Enter**:
+3. **Allow launching (macOS Sequoia 15+):** open **Terminal** and run:
    ```bash
-   xattr -cr 
+   xattr -cr ~/TG-SmartCloud
    ```
-   *(Alternative if macOS blocks it: System Settings → Privacy & Security → scroll down → **Open Anyway**.)*
+   *(If the folder is somewhere else: type `xattr -cr ` with a trailing space, drag the folder into Terminal, and press Enter. Alternative: System Settings → Privacy & Security → **Open Anyway**.)*
 4. **Double-click `Start-Mac.command`**.
    - On first run it automatically creates `.venv`, installs dependencies (**1–2 minutes**), and opens `http://localhost:8765`.
    - **Keep the Terminal window open while using the gallery — just minimize it!**
@@ -145,11 +145,11 @@ The **Upload** window adapts automatically to your device:
    - Click **Upload → Choose folder…** — your native Finder (macOS) or File Explorer (Windows) opens.
    - The app scans the folder (including subfolders) and shows the folder name, how many supported photos/videos were found, and how many other (unsupported) files will be skipped.
    - **Keep folders as albums & Telegram topics:** if subfolders are found (e.g. `2014 Turkey`, `2016 Wedding`), this checkbox turns on automatically — each folder becomes both an **Album** in the gallery and a matching **Topic** in your Telegram group (including large `> 50 MB` videos after sorting). You can also enable it in one click for flat folders.
-   - Click **Start upload** — the dialog closes and a **progress bar appears at the top of the gallery** (showing the current file, progress, and **Pause** / **Stop** buttons). Photos appear in your library as they upload.
+   - Click **Start upload** — the dialog closes and a **progress bar appears at the top of the gallery** (showing the current file, progress, and **Pause** / **Stop** buttons). Photos appear in your library as they upload. *(For a large archive, test with a small 5–10 photo folder first.)*
    - *Closed the browser tab or stopped mid-upload?* No problem: uploads run inside the TG SmartCloud app window (`Start-Mac.command` / `Start-Windows.bat`). If you stop partway through, running the upload again later automatically skips already-uploaded files.
    - **Strictly read-only:** the app **never deletes, moves, or renames** any file in your folder (including Apple `.AAE` sidecars) — your originals remain untouched.
    - **Large videos (>50 MB):** they are **never copied** (**0 extra bytes** on your computer's drive, even from external hard drives!) — the app queues them and lets you paste them into Telegram in batches of up to 50 with one click.
-2. **Secondary method — `inbox/` folder:**
+2. **Secondary method — `inbox/` folder (optional, safe to skip):**
    - Compact card with a queue counter and **Upload all from `inbox/`** / **Open `inbox/`** buttons.
    - Handy as a drop queue (e.g. when importing from iPhone). After upload, files up to 50 MB move to `uploaded/`, and files >50 MB move to `heavy_files/` (nothing is ever deleted automatically).
 3. **"Large files (over 50 MB)" card:**
@@ -233,7 +233,7 @@ Telegram bots have two built-in Telegram limits: uploading via a bot — **up to
 ### Notes for iPhone & Android over home Wi-Fi
 - **iPhone (use Safari):** *Share → Add to Home Screen* opens full-screen without the address bar. Downloaded originals save to **Files → Downloads** *(tap Share → Save to Photos from there)*.
 - **Android (Chrome):** *Menu → Add to Home screen*. Over local `HTTP`, Chrome creates a shortcut with the browser address bar.
-- **Need access away from home (even when your PC is off)?** Switch to the **Cloudflare 24/7** tab in the Phone window — full setup guide is at the bottom of this README.
+- **Need access away from home (even when your PC is off)?** On your computer, click the **Phone** button in the top bar → **Cloudflare 24/7** tab — full setup guide is at the bottom of this README.
 
 </details>
 
@@ -295,32 +295,39 @@ Click **Switch group / bot** in the sidebar footer. When connecting a new group,
 
 Want to open your gallery from your phone **anywhere** — like a personal iCloud / Google Photos — **even when your computer is turned off**? Connect your own free Cloudflare site (**no credit card** and **no custom domain needed** — Cloudflare gives you a free `*.workers.dev` address automatically).
 
-> **What you'll need beforehand (all free, no credit card):**
-> - A **Cloudflare** account (hosts your site and compressed preview DB).
+> **What you'll need beforehand (all free, no credit card, no domain, no R2):**
+> - A **Cloudflare** account (hosts your site and two free D1 databases: catalog and previews).
 > - A **GitHub** (or GitLab) account — when you click the button, Cloudflare copies **only the site code template** into your own repo (no photos, passwords, or tokens are ever stored there; you can tick **Create private Git repository** to keep it private).
 > - **Important order:** upload your big photo/video archives **from the local desktop app first**. Sync is currently **one-way (PC → cloud site)**: the site is designed for **24/7 viewing** and quick single photo uploads from your phone *(direct cloud browser uploads do not extract video posters or EXIF/GPS, and changes made on the cloud site do not sync back to your PC database)*.
+
+> [!TIP]
+> **Short route for Mac/Windows + Cloudflare (what you can skip):**
+> 1. Launch the desktop app (`Start-Mac.command` / `Start-Windows.bat`) and connect your Telegram bot.
+> 2. Test with 5–10 photos → upload your full archive *(and sort any `>50 MB` videos now, before Cloudflare)*.
+> 3. You can **skip** the **`inbox/`** folder and the **`Wi-Fi IP`** / **`.local`** tabs — they are not needed for Cloudflare.
+> 4. Follow the 3 steps below (open the `Cloudflare 24/7` tab in the desktop app first — don't click the button below until your bot is connected locally).
 
 ### Setup in 3 Click-Only Steps (No Terminal)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)
 
-1. In the desktop app, click **Phone → `Cloudflare 24/7` tab** (available on the computer only).
-2. Click **[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)** *(button above or inside the `Cloudflare 24/7` tab; the `cloud/` folder is pulled directly from GitHub)* → connect **GitHub** and **Cloudflare** *(optionally tick **Create private Git repository**)* → copy & paste the 4 fields one by one:
-   - `BOT_TOKEN` — your bot token;
-   - `CHAT_ID` — your group ID (starts with `-100`);
-   - `OWNER_PHONE` — your phone in international format with `+` (e.g., `+15551234567`);
-   - `OWNER_TG_ID` — **digits only** (not `@username` — get yours in a second from [@userinfobot](https://t.me/userinfobot)).
-   - All internal secrets, database tables, and the Telegram login bot webhook are created and configured **automatically**.
+1. On your **computer**, click the **Phone** button in the top bar of the desktop app → **`Cloudflare 24/7`** tab.
+2. Click **[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)** *(inside the `Cloudflare 24/7` tab or above; the `cloud/` folder is pulled directly from GitHub)* → connect **GitHub** and **Cloudflare** *(optionally tick **Create private Git repository**; no card, domain, or R2 needed)* → fill in the 4 fields:
+   - `BOT_TOKEN` — copy using the **Copy** button right inside the **`Cloudflare 24/7`** tab;
+   - `CHAT_ID` — copy using the **Copy** button right inside the same tab *(starts with `-100`)*;
+   - `OWNER_PHONE` — your phone with country code (e.g., `+15551234567`) — enter it directly in Cloudflare *(optional in the desktop app — just a scratchpad)*;
+   - `OWNER_TG_ID` — **digits only** (not `@username` — get yours in a second from [@userinfobot](https://t.me/userinfobot)) — can also be entered directly in Cloudflare.
+   - All internal secrets, both **D1 database** schemas (`DB` and `THUMBS_DB`), and the Telegram login bot webhook are created and configured **automatically**.
 3. **First, open your bot DM in Telegram and tap `Start`** — without this, Telegram blocks the bot from sending you login approval buttons.
-   - Then open your new `*.workers.dev` site → sign in with your phone number and confirm in your Telegram bot → tap **Phone** *(on mobile: **`⋯` menu → Phone / Connection Code**, where **Sign out** also lives)* → copy the site URL and **Connection Code** back into the desktop app → click **Send to Site**.
+   - Then open your new `*.workers.dev` site → sign in with your phone number and confirm in your Telegram bot → on a **computer**, click the **Phone** button in the site's top bar *(on a **smartphone**: **`⋯` menu → Phone / Connection Code**, where **Sign out** also lives)* → copy the site URL and **Connection Code** back into the desktop app → click **Send to Site**.
    - A **live progress bar** tracks syncing of **only metadata and compressed `400px` previews** (originals are already in Telegram!).
    - On your phone, tap **Share → Add to Home Screen** for a full-screen app experience.
    - Tapping a photo instantly displays the preview and smoothly loads the **crisp full original from Telegram** on top (for files up to 20 MB).
 
-> 💡 **Note on large-file (>50 MB) sorting with Cloudflare active:** Telegram does not allow one bot to receive website login buttons (`webhook`) and poll new desktop messages (`getUpdates`) at the same time (error `409`). Sort large videos on your PC **before** enabling the cloud site; if you ever reconnect the bot locally, open your cloud site once to restore login buttons automatically.
+> 💡 **Note on large-file (>50 MB) sorting with Cloudflare active:** Telegram does not allow one bot to receive website login buttons (`webhook`) and poll new desktop messages (`getUpdates`) at the same time (error `409`). Sort large videos on your PC **before** enabling the cloud site. If the site is already live and you need to sort new `>50 MB` videos, reconnect the same bot in the desktop app (keeping your local DB — this temporarily switches the bot back to your PC), and once sorting finishes, open your cloud site once to restore login buttons automatically.
 
 ### Honest Free Tier Limits
-- **Preview storage (`500 MB` per D1 database, up to 10 free DBs per account):** before sending, local `1024px` previews are automatically compressed to `400px` JPEG (typically `15–25 KB`, max `42 KB`). One `500 MB` DB holds **~10,000–15,000 photos**; if it ever fills up, the site keeps working and loads remaining previews straight from Telegram.
+- **Preview storage (two separate `500 MB` D1 databases: `DB` for catalog and `THUMBS_DB` for previews; up to 10 free DBs per account):** before sending, local `1024px` previews are automatically compressed to `400px` JPEG (typically `15–25 KB`, max `42 KB`). `THUMBS_DB` (`500 MB`) holds **~10,000–15,000 photos**; if it ever fills up, the site keeps working and loads remaining previews straight from Telegram.
 - **Reads (`5M rows/day`):** queries are indexed and cached so daily browsing uses only a tiny fraction of the limit.
 - **Writes (`100k rows/day`):** the initial sync of **10,000 items** uses roughly **~80,000 writes** (rows + indexes) plus **~10,000** for previews. If your archive is larger and hits the daily limit, **progress is saved in your local database** (survives closing tabs or rebooting): click **Resume Sync** the next day to continue right where you stopped.
 
@@ -338,7 +345,7 @@ Want to open your gallery from your phone **anywhere** — like a personal iClou
 - **Session length:** **7 days** — after that, the site asks you to confirm again in your Telegram bot.
 - **Single owner:** the site supports one `OWNER_PHONE` and one `OWNER_TG_ID` (where login confirmation buttons are sent).
 - **Changing your phone number:** open your Worker in the Cloudflare dashboard → **Settings → Variables and Secrets** → update **`OWNER_PHONE`** and save. Previous sessions signed in with the old number are invalidated immediately.
-- **Rotating the connection code:** clicking **New Code** on the site (inside the **Phone** window) immediately revokes the old code used by your desktop app.
+- **Rotating the connection code:** clicking **New Code** on the site (via the **Phone** button on desktop, or **`⋯` → Phone / Connection Code** on mobile) immediately revokes the old code used by your desktop app.
 - **Removing the cloud site:** delete the Worker and the two D1 databases in Cloudflare — your originals in Telegram and local database on your computer remain untouched.
 
 </details>
@@ -347,15 +354,16 @@ Want to open your gallery from your phone **anywhere** — like a personal iClou
 <summary><b>🤖 Bonus: Copy-Paste AI Prompt for Step-by-Step Help</b></summary>
 
 ```text
+Follow this README strictly.
 Help me set up my own free TG SmartCloud site on Cloudflare (the cloud/ folder inside the repository).
 Explain everything in plain everyday language without terminal commands or jargon — browser clicks only.
 I already have the local TG SmartCloud desktop app connected to my Telegram bot (@BotFather) and topics group.
 Walk me through:
 1. Signing into free GitHub (ticking Create private Git repository) and Cloudflare accounts, then deploying cloud/ via Deploy to Cloudflare (no credit card, no domain, no R2).
-2. Filling in the 4 fields: BOT_TOKEN, CHAT_ID, OWNER_PHONE (international format with +), OWNER_TG_ID (digits only from @userinfobot).
+2. Filling in the 4 fields: BOT_TOKEN, CHAT_ID, OWNER_PHONE (with country code), OWNER_TG_ID (digits only from @userinfobot).
 3. Remind me to open my bot DM in Telegram and tap Start before my first login on the site.
 4. First login via Telegram bot button confirmation and adding the app icon to my phone's Home Screen.
-5. Sending my library metadata and 400px previews from the desktop app (Phone → Cloudflare 24/7) using the site URL and connection code.
+5. Sending my library metadata and 400px previews from the desktop app (Phone button in the top bar → Cloudflare 24/7) using the site URL and connection code.
 6. Remind me that >50 MB desktop sorting conflicts with the active cloud bot webhook (409).
 If any error appears, explain it simply and tell me which exact button to click.
 ```
