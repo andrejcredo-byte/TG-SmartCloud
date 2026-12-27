@@ -1,5 +1,5 @@
 name: "🐞 Что-то не работает / Bug report"
-description: "Сообщить об ошибке или проблеме с запуском (macOS / Windows / Cloudflare 24/7)"
+description: "Сообщить об ошибке или проблеме с запуском (macOS / Windows / Cloudflare)"
 labels: ["bug"]
 body:
   - type: markdown
@@ -16,7 +16,7 @@ body:
         - "macOS (локально / local)"
         - "Windows (локально / local)"
         - "Телефон по Wi-Fi / Phone over Wi-Fi"
-        - "Cloudflare 24/7"
+        - "Cloudflare"
     validations:
       required: true
 
