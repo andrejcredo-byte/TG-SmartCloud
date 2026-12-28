@@ -1569,13 +1569,16 @@ class TGBotManager:
             "all_copied": total > 0 and remaining_to_copy == 0,
             "files": [
                 {
+                    "index": idx,
+                    "pending_id": e.get("pending_id"),
                     "name": e["filename"],
+                    "folder": Path(e["path"]).parent.name or "",
                     "size": int(e["file_size"]),
                     "copied": e["path"] in self._heavy_copied_paths,
                     "exists": bool(e["exists"]),
                     "source_mode": e["source_mode"],
                 }
-                for e in entries
+                for idx, e in enumerate(entries)
             ],
         }
 

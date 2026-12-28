@@ -769,10 +769,42 @@ function updateToolsAndLocalUI(data) {
   const hFiles = Array.isArray(heavy.files) ? heavy.files : [];
   if (hListDetails && hListSummary && hListEl) {
     if (hFiles.length > 0) {
+      const uniqueFolders = new Set(hFiles.map((f) => f.folder || "").filter(Boolean));
+      const showFolderTag = uniqueFolders.size > 1;
+      const revealTitle = isMacHost ? t("upload.heavyRevealBtn") : t("upload.heavyRevealBtnWin");
       hListSummary.textContent = t("upload.heavyQueueListSummary", { count: hFiles.length });
       hListEl.innerHTML = hFiles
-        .map((f) => `<div class="heavy-file-row"><span class="heavy-file-name" title="${escapeHtml(f.name || "")}">${f.copied ? '<span class="heavy-file-copied">✓</span>' : ""}${escapeHtml(f.name || "")}</span><span class="heavy-file-meta">${escapeHtml(formatBytes(f.size || 0))}</span></div>`)
+        .map((f, idx) => {
+          const folderBadge = showFolderTag && f.folder
+            ? `<span class="heavy-file-folder" title="${escapeHtml(f.folder)}">${escapeHtml(f.folder)}</span>`
+            : "";
+          const rowIndex = Number.isInteger(f.index) ? f.index : idx;
+          const pendingAttr = f.pending_id != null ? ` data-pending-id="${escapeHtml(String(f.pending_id))}"` : "";
+          const revealBtn = (state.isLocalClient && f.exists !== false)
+            ? `<button type="button" class="heavy-file-reveal-btn" data-heavy-idx="${rowIndex}"${pendingAttr} title="${escapeHtml(revealTitle)}" aria-label="${escapeHtml(revealTitle)}">↗</button>`
+            : "";
+          return `<div class="heavy-file-row"><span class="heavy-file-name" title="${escapeHtml(f.name || "")}">${f.copied ? '<span class="heavy-file-copied">✓</span>' : ""}${escapeHtml(f.name || "")}</span>${folderBadge}<span class="heavy-file-meta">${escapeHtml(formatBytes(f.size || 0))}</span>${revealBtn}</div>`;
+        })
         .join("");
+      hListEl.querySelectorAll(".heavy-file-reveal-btn").forEach((btn) => {
+        btn.onclick = async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          btn.disabled = true;
+          try {
+            const payload = {};
+            const pid = btn.getAttribute("data-pending-id");
+            const hIdx = Number(btn.getAttribute("data-heavy-idx"));
+            if (pid !== null && pid !== "") payload.pending_id = Number(pid);
+            else if (Number.isInteger(hIdx)) payload.index = hIdx;
+            await api("/api/heavy/reveal", { method: "POST", body: JSON.stringify(payload) });
+          } catch (err) {
+            showToast(err.message, 5000);
+          } finally {
+            btn.disabled = false;
+          }
+        };
+      });
       hListDetails.classList.remove("hidden");
     } else {
       hListDetails.classList.add("hidden");

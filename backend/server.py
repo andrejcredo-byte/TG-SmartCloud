@@ -1195,38 +1195,66 @@ async def api_heavy_clear_external(request: Request) -> Dict[str, Any]:
     return await bot_manager.clear_external_heavy_queue()
 
 
-def _reveal_files_native(paths: List[Path]) -> None:
-    """Opens Finder / Explorer highlighting the queued large files for easy drag-and-drop into Telegram."""
-    existing = [str(Path(p).resolve()) for p in paths if Path(p).exists()]
+def _reveal_files_native(paths: List[Path]) -> int:
+    """Opens Finder / Explorer highlighting queued large files, grouped per parent folder so multi-folder sets are not dropped."""
+    existing = [Path(p).resolve() for p in paths if Path(p).exists()]
     if not existing:
         raise RuntimeError(bt("err_heavy_drive_offline"))
+
+    by_folder: Dict[str, List[str]] = {}
+    for p in existing:
+        parent = str(p.parent)
+        by_folder.setdefault(parent, []).append(str(p))
+
+    folder_groups = list(by_folder.items())[:6]
     if sys.platform == "darwin":
-        subprocess.Popen(["open", "-R", *existing[:20]])
-        return
+        for _parent, group_paths in folder_groups:
+            subprocess.Popen(["open", "-R", *group_paths[:20]])
+        return len(folder_groups)
     if sys.platform == "win32":
-        subprocess.Popen(["explorer", f"/select,{existing[0]}"], creationflags=_SUBPROC_FLAGS)
-        return
-    parent = str(Path(existing[0]).parent)
+        for _parent, group_paths in folder_groups:
+            subprocess.Popen(["explorer", f"/select,{group_paths[0]}"], creationflags=_SUBPROC_FLAGS)
+        return len(folder_groups)
     if shutil.which("xdg-open"):
-        subprocess.Popen(["xdg-open", parent])
-        return
+        for parent, _group_paths in folder_groups:
+            subprocess.Popen(["xdg-open", parent])
+        return len(folder_groups)
     raise RuntimeError(bt("err_pick_unsupported"))
 
 
+class HeavyRevealPayload(BaseModel):
+    index: Optional[int] = None
+    pending_id: Optional[int] = None
+
+
 @app.post("/api/heavy/reveal")
-async def api_heavy_reveal(request: Request) -> Dict[str, Any]:
+async def api_heavy_reveal(
+    request: Request,
+    payload: Optional[HeavyRevealPayload] = None,
+) -> Dict[str, Any]:
     _require_local_request(request, "action_open_folder")
     entries = await asyncio.to_thread(bot_manager._collect_unified_heavy_entries)
-    paths = [Path(e["path"]) for e in entries if e.get("exists")]
     if not entries:
         raise HTTPException(status_code=400, detail=bt("heavy_empty"))
+
+    if payload and payload.pending_id is not None:
+        selected = [e for e in entries if e.get("pending_id") == payload.pending_id]
+    elif payload and payload.index is not None:
+        if 0 <= payload.index < len(entries):
+            selected = [entries[payload.index]]
+        else:
+            raise HTTPException(status_code=404, detail=bt("heavy_empty"))
+    else:
+        selected = entries
+
+    paths = [Path(e["path"]) for e in selected if e.get("exists")]
     if not paths:
         raise HTTPException(status_code=400, detail=bt("err_heavy_drive_offline"))
     try:
-        await asyncio.to_thread(_reveal_files_native, paths)
+        folders_opened = await asyncio.to_thread(_reveal_files_native, paths)
     except Exception as e:
         raise HTTPException(status_code=500, detail=bt("err_open_folder", err=redact_token(str(e))))
-    return {"ok": True, "count": len(paths)}
+    return {"ok": True, "count": len(paths), "folders_opened": folders_opened}
 
 
 @app.post("/api/heavy/stop")

@@ -3061,5 +3061,35 @@ a.tg-link-row:hover .tg-link-go { background: rgba(42,171,238,0.3); }
 }
 .heavy-file-row:first-child { border-top: none; }
 .heavy-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.heavy-file-folder {
+  flex-shrink: 0;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.72);
+}
 .heavy-file-meta { flex-shrink: 0; color: rgba(255, 255, 255, 0.58); font-variant-numeric: tabular-nums; }
 .heavy-file-copied { color: #30d158; font-weight: 700; margin-right: 4px; }
+.heavy-file-reveal-btn {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #5ac8fa;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.heavy-file-reveal-btn:hover { background: rgba(90, 200, 250, 0.16); }
+.heavy-file-reveal-btn:disabled { opacity: 0.45; cursor: default; }
