@@ -87,6 +87,44 @@ if [ -z "$PYTHON_BIN" ]; then
   fi
 fi
 
+# 1.5. If no system Python 3.10+, reuse .venv Python if healthy, otherwise auto-install Python 3.12 via uv (no Xcode, no sudo!)
+UV_BIN=""
+find_uv() {
+  local cand
+  for cand in "$(command -v uv 2>/dev/null || true)" "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv"; do
+    if [ -n "$cand" ] && [ -x "$cand" ]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+if [ -z "$PYTHON_BIN" ] && [ -x ".venv/bin/python" ] && check_python_ver ".venv/bin/python" 10 && ".venv/bin/python" -m pip --version >/dev/null 2>&1; then
+  PYTHON_BIN="${PROJECT_DIR}/.venv/bin/python"
+fi
+
+if [ -z "$PYTHON_BIN" ]; then
+  echo "Python 3.10+ not found — setting up Python 3.12 automatically (no password or Xcode needed)..."
+  echo ""
+  UV_BIN="$(find_uv || true)"
+  if [ -z "$UV_BIN" ]; then
+    echo "Downloading helper tool (uv)..."
+    if curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh; then
+      UV_BIN="$(find_uv || true)"
+    fi
+  fi
+  if [ -n "$UV_BIN" ]; then
+    echo "Downloading portable Python 3.12 and preparing .venv..."
+    "$UV_BIN" venv --python 3.12 --seed --allow-existing .venv
+    if [ -x ".venv/bin/python" ] && check_python_ver ".venv/bin/python" 10; then
+      PYTHON_BIN="${PROJECT_DIR}/.venv/bin/python"
+      echo "Python 3.12 is ready!"
+      echo ""
+    fi
+  fi
+fi
+
 # Fallback to Python 3.9 (including Xcode CLT /usr/bin/python3 if already installed — never triggers popup!)
 if [ -z "$PYTHON_BIN" ]; then
   if check_python_ver "/Library/Frameworks/Python.framework/Versions/3.9/bin/python3" 9; then
@@ -99,12 +137,11 @@ if [ -z "$PYTHON_BIN" ]; then
 fi
 
 if [ -z "$PYTHON_BIN" ]; then
-  echo "Python 3.10+ was not found on this Mac."
+  echo "Could not set up Python automatically (check your internet/VPN connection)."
   echo ""
-  echo "Install the lightweight official Python installer (~40 MB, no Xcode needed):"
+  echo "Manual fallback: install Python 3.12–3.14 from:"
   echo "  https://www.python.org/downloads/macos/"
   echo ""
-  echo "Recommended version: Python 3.12, 3.13, or 3.14."
   echo "After installing, run Start-Mac.command again."
   pause_and_exit 1
 fi

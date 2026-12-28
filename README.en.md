@@ -85,12 +85,11 @@ Download **[`TG-SmartCloud.zip` from Releases](https://github.com/andrejcredo-by
 <summary><b>🍏 Install &amp; Run on macOS (click to expand)</b></summary>
 <br />
 
-1. **Install Python 3.12–3.14:** download the lightweight `.pkg` installer (~40 MB) from **[python.org/downloads/macos](https://www.python.org/downloads/macos/)** and install it like a normal app.  
-   *(This avoids downloading 700 MB of Xcode Command Line Tools on a clean Mac. If Python 3.10+ is already installed, you can skip this step.)*
-2. Extract `TG-SmartCloud.zip` to a permanent folder, e.g. `~/TG-SmartCloud`.
-3. **First launch (bypasses macOS Gatekeeper from any folder):** open **Terminal**, type **`bash `** *(with a trailing space)*, drag **`Start-Mac.command`** from Finder into Terminal, and press **Enter**.
+1. Extract `TG-SmartCloud.zip` to a permanent folder, e.g. `~/TG-SmartCloud`.
+2. **First launch (bypasses macOS Gatekeeper from any folder):** open **Terminal**, type **`bash `** *(with a trailing space)*, drag **`Start-Mac.command`** from Finder into Terminal, and press **Enter**.
+   - **No manual Python install needed** — if Python 3.10+ isn't installed yet, the script automatically downloads portable Python 3.12 via `uv` *(no admin password or Xcode required)*.
    - The script automatically clears macOS quarantine flags from the entire folder — **after that, just double-click `Start-Mac.command` normally**.
-   - On first run it automatically creates `.venv`, installs dependencies (**1–2 minutes**), and opens `http://localhost:8765`.
+   - On first run it creates `.venv`, installs dependencies (**1–2 minutes**), and opens `http://localhost:8765`.
    - **Keep the Terminal window open while using the gallery — just minimize it!**
    - If port `8765` is busy, change `"port": 8765` in `data/config.json` (for example to `8766`).
 
