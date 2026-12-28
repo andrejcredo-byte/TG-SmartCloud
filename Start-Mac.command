@@ -4,6 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 PROJECT_DIR="$(pwd)"
 
+# Remove macOS Gatekeeper quarantine from the whole folder so future double-clicks work
+xattr -cr "$PROJECT_DIR" 2>/dev/null || true
+
 pause_and_exit() {
   local code="${1:-1}"
   echo ""

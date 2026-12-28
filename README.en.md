@@ -7,13 +7,13 @@
 # TG SmartCloud
 
 **Personal Apple Photos-style photo & video gallery powered by a private Telegram group**  
-*Uncompressed originals • Runs on macOS, Windows, and your phone over Wi-Fi • 100% local*
+*Uncompressed originals • Runs on macOS, Windows, and your phone over Wi-Fi • 100% free*
 
 <p>
   <img src="https://img.shields.io/badge/OS-macOS%20%7C%20Windows-0a84ff?style=flat-square" alt="macOS & Windows" />
   <img src="https://img.shields.io/badge/Python-3.12%E2%80%933.14-30d158?style=flat-square" alt="Python 3.12-3.14" />
   <img src="https://img.shields.io/badge/Cloud-Telegram%20Bot%20API-26A5E4?style=flat-square&logo=telegram&logoColor=white" alt="Telegram Bot API" />
-  <img src="https://img.shields.io/badge/Privacy-100%25%20Local-5856d6?style=flat-square" alt="100% Local" />
+  <img src="https://img.shields.io/badge/Price-100%25%20Free-5856d6?style=flat-square" alt="100% Free" />
   <img src="https://img.shields.io/badge/License-MIT-8e8e93?style=flat-square" alt="MIT License" />
 </p>
 
@@ -55,7 +55,7 @@
 - **2-click launch** with no Docker or complex setup (`Start-Mac.command` on Mac, `Start-Windows.bat` on Windows).
 
 > [!NOTE]
-> **100% local and private:** the app runs only on your own computer, with no third-party servers or subscriptions. The only external requests go directly to official `api.telegram.org` (to your own bot) and OSM/Esri map tiles **only** when you open the Places tab (your photos are never sent to any map server). *(The optional Cloudflare site at the end of this guide is only enabled if you choose to deploy it to your own account.)*
+> **100% free and under your control:** the app runs on your own computer with no subscriptions or third-party servers. The only external requests go directly to official `api.telegram.org` (to your own bot) and OSM/Esri map tiles **only** when you open the Places tab (your photos are never sent to any map server). *(The optional Cloudflare site at the end of this guide is only enabled if you choose to deploy it to your own free account.)*
 
 ---
 
@@ -88,12 +88,8 @@ Download **[`TG-SmartCloud.zip` from Releases](https://github.com/andrejcredo-by
 1. **Install Python 3.12–3.14:** download the lightweight `.pkg` installer (~40 MB) from **[python.org/downloads/macos](https://www.python.org/downloads/macos/)** and install it like a normal app.  
    *(This avoids downloading 700 MB of Xcode Command Line Tools on a clean Mac. If Python 3.10+ is already installed, you can skip this step.)*
 2. Extract `TG-SmartCloud.zip` to a permanent folder, e.g. `~/TG-SmartCloud`.
-3. **Allow launching (macOS Sequoia 15+):** open **Terminal** and run:
-   ```bash
-   xattr -cr ~/TG-SmartCloud
-   ```
-   *(If the folder is somewhere else: type `xattr -cr ` with a trailing space, drag the folder into Terminal, and press Enter. Alternative: System Settings → Privacy & Security → **Open Anyway**.)*
-4. **Double-click `Start-Mac.command`**.
+3. **First launch (bypasses macOS Gatekeeper from any folder):** open **Terminal**, type **`bash `** *(with a trailing space)*, drag **`Start-Mac.command`** from Finder into Terminal, and press **Enter**.
+   - The script automatically clears macOS quarantine flags from the entire folder — **after that, just double-click `Start-Mac.command` normally**.
    - On first run it automatically creates `.venv`, installs dependencies (**1–2 minutes**), and opens `http://localhost:8765`.
    - **Keep the Terminal window open while using the gallery — just minimize it!**
    - If port `8765` is busy, change `"port": 8765` in `data/config.json` (for example to `8766`).
