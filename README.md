@@ -76,8 +76,8 @@
 ## 🚀 Быстрый старт
 
 > [!TIP]
-> **Самый простой способ (через ИИ-помощника):** скопируйте ссылку на эту страницу в **Antigravity**, **Cursor** или **Claude Code** и напишите:  
-> `Установи мне TG SmartCloud в папку TG-SmartCloud (на Mac — в домашнюю папку, на Windows — на диск C:), запусти и помоги подключить Telegram-бота.`
+> **Самый простой способ (через ИИ-помощника):** скопируйте ссылку на эту страницу в **Antigravity**, **Codex**, **Cursor** или **Claude Code** и напишите:  
+> `Установи мне TG SmartCloud в папку TG-SmartCloud (на Mac — в домашнюю папку, на Windows — на диск C:), запусти и помоги подключить Telegram-бота.` *(Если хотите сразу и сайт на Cloudflare — используйте `git clone`, а не ZIP: в архиве нет папки `cloud/`, а пошаговая памятка для ИИ лежит в [AGENTS.md](AGENTS.md).)*
 
 Скачайте готовый архив **[`TG-SmartCloud.zip` из раздела Releases](https://github.com/andrejcredo-byte/TG-SmartCloud/releases/latest)** *(или склонируйте репозиторий через `git clone`)* и откройте инструкцию для вашей системы:
 
