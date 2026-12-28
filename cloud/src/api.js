@@ -1242,6 +1242,8 @@ export async function onRequest(context) {
 
         return json({
           ok: false,
+          status: "pending",
+          token: reqToken,
           pending_tg: true,
           request_token: reqToken,
           expires_in: 180,

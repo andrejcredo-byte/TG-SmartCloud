@@ -99,8 +99,10 @@ async function submitCloudLogin() {
       method: "POST",
       body: JSON.stringify({ phone: fullPhone }),
     });
-    if (res && res.status === "pending" && res.token) {
-      _cloudPendingToken = String(res.token);
+    const pendingToken = String((res && (res.token || res.request_token)) || "");
+    const isPending = Boolean(res && pendingToken && (res.status === "pending" || res.pending_tg));
+    if (isPending) {
+      _cloudPendingToken = pendingToken;
       if ($("authCloudForm")) $("authCloudForm").classList.add("hidden");
       if ($("authTgWaitBox")) $("authTgWaitBox").classList.remove("hidden");
       if ($("authTgWaitText")) $("authTgWaitText").innerHTML = t("cloud.waitDesc");
@@ -115,7 +117,8 @@ async function submitCloudLogin() {
           if (poll.status === "approved") {
             stopCloudAuthPoll();
             _cloudPendingToken = "";
-            await initApp();
+            window.location.reload();
+            return;
           } else if (poll.status === "denied") {
             stopCloudAuthPoll();
             _cloudPendingToken = "";

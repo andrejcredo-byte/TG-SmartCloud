@@ -725,6 +725,25 @@ assert.equal(wu, 1, "expected lazy trash purge waitUntil to fire on /api/trash")
         proc = subprocess.run(["node", "--input-type=module", "-e", node_script], capture_output=True, text=True, timeout=15)
         self.assertEqual(proc.returncode, 0, f"node waitUntil check failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}")
 
+    def test_cloud_auth_login_poll_contract_and_no_missing_initapp(self) -> None:
+        auth_js = (ROOT / "web" / "cloud-auth.js").read_text("utf-8")
+        api_js = (ROOT / "cloud" / "src" / "api.js").read_text("utf-8")
+        pub_auth_js = (ROOT / "cloud" / "public" / "cloud-auth.js").read_text("utf-8")
+        pub_index = (ROOT / "cloud" / "public" / "index.html").read_text("utf-8")
+        # Both API response shapes must remain supported on server & client.
+        self.assertIn('status: "pending",', api_js)
+        self.assertIn("token: reqToken,", api_js)
+        self.assertIn("pending_tg: true,", api_js)
+        self.assertIn("request_token: reqToken,", api_js)
+        self.assertIn("res.token || res.request_token", auth_js)
+        self.assertIn("res.pending_tg", auth_js)
+        # Never call non-existent initApp() after approval; reload cleanly instead.
+        self.assertNotIn("initApp(", auth_js)
+        self.assertIn("window.location.reload()", auth_js)
+        # cloud/public must be synced with web/.
+        self.assertEqual(auth_js, pub_auth_js)
+        self.assertIn("/cloud-auth.js?v=2", pub_index)
+
 
 if __name__ == "__main__":
     unittest.main()
