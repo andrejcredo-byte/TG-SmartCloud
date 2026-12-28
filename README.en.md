@@ -223,7 +223,6 @@ Telegram bots have two built-in Telegram limits: uploading via a bot — **up to
 ### Over home Wi-Fi
 1. On your computer click **Phone** in the top bar and scan the QR code with your phone *(both on the same Wi-Fi; the secret key in the QR code remembers your phone automatically while blocking any other devices on the network)*.
 2. If your PC has multiple network interfaces (e.g. a VPN), you can switch the IP, copy the link, or click **New QR Key** right inside the QR dialog.
-3. On **Mac + iPhone**, switch to the **`.local`** tab (`http://YourMac.local:8765`) — it keeps working even if your router changes IPs.
 
 ### Notes for iPhone & Android over home Wi-Fi
 - **iPhone (use Safari):** *Share → Add to Home Screen* opens full-screen without the address bar. Downloaded originals save to **Files → Downloads** *(tap Share → Save to Photos from there)*.
@@ -299,7 +298,7 @@ Want to open your gallery from your phone **anywhere** — like a personal iClou
 > **Short route for Mac/Windows + Cloudflare (what you can skip):**
 > 1. Launch the desktop app (`Start-Mac.command` / `Start-Windows.bat`) and connect your Telegram bot.
 > 2. Test with 5–10 photos → upload your full archive *(and sort any `>50 MB` videos now, before Cloudflare)*.
-> 3. You can **skip** the **`inbox/`** folder and the **`Wi-Fi IP`** / **`.local`** tabs — they are not needed for Cloudflare.
+> 3. You can **skip** the **`inbox/`** folder and the **`Wi-Fi IP`** tab — they are not needed for Cloudflare.
 > 4. Follow the 3 steps below (open the `Cloudflare` tab in the desktop app first — don't click the button below until your bot is connected locally).
 
 ### Setup in 3 Click-Only Steps (No Terminal)

@@ -40,12 +40,6 @@ class TestConfigAndNetwork(unittest.TestCase):
         self.assertFalse(config._is_usable_lan_ip("127.0.0.1"))      # Loopback
         self.assertFalse(config._is_usable_lan_ip("8.8.8.8"))        # Public
 
-    def test_mdns_hostname_no_double_local(self):
-        host = config.get_mdns_hostname()
-        if host is not None:
-            self.assertTrue(host.endswith(".local"))
-            self.assertFalse(host.endswith(".local.local"))
-
 
 class TestMediaExifAndThumbs(unittest.TestCase):
     def test_parse_iso6709(self):

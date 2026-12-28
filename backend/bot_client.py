@@ -1567,6 +1567,16 @@ class TGBotManager:
             "next_batch_end": next_batch_end,
             "next_batch_count": next_batch_count,
             "all_copied": total > 0 and remaining_to_copy == 0,
+            "files": [
+                {
+                    "name": e["filename"],
+                    "size": int(e["file_size"]),
+                    "copied": e["path"] in self._heavy_copied_paths,
+                    "exists": bool(e["exists"]),
+                    "source_mode": e["source_mode"],
+                }
+                for e in entries
+            ],
         }
 
     def get_next_heavy_copy_batch(
@@ -1627,6 +1637,7 @@ class TGBotManager:
             return {
                 "files": [],
                 "heavy_count": 0,
+                "heavy_files": [],
                 "unsupported_count": 0,
                 "unsupported_exts": [],
                 "album_names": [],
@@ -1634,6 +1645,7 @@ class TGBotManager:
             }
         files: List[Path] = []
         heavy_count = 0
+        heavy_files: List[Dict[str, Any]] = []
         unsupported_count = 0
         unsupported_ext_counts: Counter[str] = Counter()
         album_names: List[str] = []
@@ -1658,8 +1670,10 @@ class TGBotManager:
                     continue
                 files.append(p)
                 try:
-                    if p.stat().st_size > MAX_BOT_UPLOAD_BYTES:
+                    fsize = p.stat().st_size
+                    if fsize > MAX_BOT_UPLOAD_BYTES:
                         heavy_count += 1
+                        heavy_files.append({"name": p.name, "size": int(fsize)})
                 except OSError:
                     pass
                 try:
@@ -1673,10 +1687,12 @@ class TGBotManager:
                     seen_albums.add(alb_name)
                     album_names.append(alb_name)
 
+        heavy_files.sort(key=lambda item: item["size"], reverse=True)
         top_unsupported = [ext for ext, _ in unsupported_ext_counts.most_common(3)]
         return {
             "files": files,
             "heavy_count": heavy_count,
+            "heavy_files": heavy_files,
             "unsupported_count": unsupported_count,
             "unsupported_exts": top_unsupported,
             "album_names": album_names,
@@ -1751,12 +1767,14 @@ class TGBotManager:
         read_only: bool,
         source_folder: Optional[Path],
         preserve_folders: bool,
+        initial_heavy_count: int = 0,
     ) -> None:
         """Shared background uploader for both inbox/ and read-only external folders."""
         if not files:
             return
         cfg = load_config()
         concurrency = max(1, min(4, int(cfg.get("upload_concurrency", 3))))
+        total_with_heavy = len(files) + max(0, int(initial_heavy_count))
 
         self.paused = False
         self.stop_requested = False
@@ -1766,18 +1784,18 @@ class TGBotManager:
                 "running": True,
                 "paused": False,
                 "stopped": False,
-                "total": len(files),
+                "total": total_with_heavy,
                 "done": 0,
                 "skipped": 0,
                 "failed": 0,
-                "heavy": 0,
+                "heavy": max(0, int(initial_heavy_count)),
                 "current_file": "",
                 "status_text": start_text,
                 "last_error": "",
             }
         )
 
-        heavy_added = 0
+        heavy_added = max(0, int(initial_heavy_count))
         queue: asyncio.Queue[Path] = asyncio.Queue()
         for fp in files:
             queue.put_nowait(fp)
@@ -1798,7 +1816,7 @@ class TGBotManager:
                             + self.upload_state["failed"]
                             + self.upload_state["heavy"]
                         )
-                        self.upload_state["status_text"] = bt("upload_paused_progress", done=done_so_far, total=len(files))
+                        self.upload_state["status_text"] = bt("upload_paused_progress", done=done_so_far, total=total_with_heavy)
                         try:
                             await self._sleep_interruptible(0.5, check_stop=True)
                         except _UploadStoppedError:
@@ -1845,7 +1863,7 @@ class TGBotManager:
                         + self.upload_state["heavy"]
                     )
                     if not self.stop_requested and not self.paused:
-                        self.upload_state["status_text"] = bt("upload_progress", processed=processed, total=len(files), name=fp.name)
+                        self.upload_state["status_text"] = bt("upload_progress", processed=processed, total=total_with_heavy, name=fp.name)
                 finally:
                     queue.task_done()
 
@@ -1931,15 +1949,77 @@ class TGBotManager:
             )
             if not files:
                 return
+            cfg = load_config()
+            auto_scr = bool(cfg.get("auto_detect_screenshots", True))
+            normal_files: List[Path] = []
+            heavy_candidates: List[Path] = []
+            for fp in files:
+                try:
+                    if fp.stat().st_size > MAX_BOT_UPLOAD_BYTES:
+                        heavy_candidates.append(fp)
+                        continue
+                except OSError:
+                    pass
+                normal_files.append(fp)
+
+            pre_registered_heavy = 0
+            if heavy_candidates:
+                for hfp in heavy_candidates:
+                    folder_hint = resolve_folder_album_name(folder, hfp)
+                    folder_album = folder_hint if preserve_folders else None
+                    try:
+                        meta = await asyncio.to_thread(
+                            inspect_media_file,
+                            hfp,
+                            auto_scr,
+                            folder_hint,
+                        )
+                        self._register_external_heavy(
+                            hfp,
+                            meta,
+                            custom_tags=tags,
+                            folder_album=folder_album,
+                        )
+                        pre_registered_heavy += 1
+                    except Exception as e:
+                        _log_event(f"WARN pre-register heavy {hfp.name}: {redact_token(str(e))}")
+                        normal_files.append(hfp)
+                if pre_registered_heavy > 0:
+                    try:
+                        await self.get_or_create_topic(self.get_active_heavy_topic_title(), kind="heavy_inbox")
+                    except Exception as e:
+                        _log_event(f"WARN pre-create heavy topic: {redact_token(str(e))}")
+
+            if not normal_files:
+                self.upload_state.update(
+                    {
+                        "total": pre_registered_heavy,
+                        "done": 0,
+                        "skipped": 0,
+                        "failed": 0,
+                        "heavy": pre_registered_heavy,
+                        "current_file": "",
+                        "status_text": bt(
+                            "upload_done_heavy",
+                            done=0,
+                            skipped=0,
+                            failed=0,
+                            heavy=pre_registered_heavy,
+                        ),
+                    }
+                )
+                return
+
             await self._run_upload_batch_background(
-                files=files,
+                files=normal_files,
                 tags=tags,
-                start_text=bt("upload_starting_folder", total=len(files), name=(folder.name or str(folder))),
+                start_text=bt("upload_starting_folder", total=len(normal_files) + pre_registered_heavy, name=(folder.name or str(folder))),
                 move_after=False,
                 delete_after=False,
                 read_only=True,
                 source_folder=folder,
                 preserve_folders=preserve_folders,
+                initial_heavy_count=pre_registered_heavy,
             )
         finally:
             self.upload_state["running"] = False

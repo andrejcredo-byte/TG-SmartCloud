@@ -121,15 +121,12 @@ _CONFIG_CORRUPT_LOCKED: bool = False
 _NET_CACHE_LOCK = threading.Lock()
 _NET_CACHE_TTL_SEC = 30.0
 _LOCAL_IPS_CACHE: Dict[str, Any] = {"ts": 0.0, "ips": None}
-_MDNS_CACHE: Dict[str, Any] = {"ts": 0.0, "host": None, "loaded": False}
 
 
 def clear_network_cache() -> None:
     with _NET_CACHE_LOCK:
         _LOCAL_IPS_CACHE["ts"] = 0.0
         _LOCAL_IPS_CACHE["ips"] = None
-        _MDNS_CACHE["ts"] = 0.0
-        _MDNS_CACHE["loaded"] = False
 
 
 def _salvage_corrupt_config(raw_text: str) -> Tuple[Dict[str, Any], bool]:
@@ -545,43 +542,6 @@ def get_local_ips(use_cache: bool = True) -> List[str]:
 def get_local_ip() -> str:
     """Returns the primary LAN IP so a phone can connect over Wi-Fi."""
     return get_local_ips()[0]
-
-
-def get_mdns_hostname(use_cache: bool = True) -> Optional[str]:
-    """Returns `<LocalHostName>.local` without duplicating `.local.local`."""
-    now = time.monotonic()
-    if use_cache:
-        with _NET_CACHE_LOCK:
-            if _MDNS_CACHE["loaded"] and (now - float(_MDNS_CACHE["ts"])) < _NET_CACHE_TTL_SEC:
-                return _MDNS_CACHE["host"]
-
-    raw = ""
-    if sys.platform == "darwin":
-        try:
-            proc = subprocess.run(
-                ["scutil", "--get", "LocalHostName"],
-                capture_output=True,
-                text=True,
-                timeout=1.5,
-            )
-            if proc.returncode == 0:
-                raw = proc.stdout.strip()
-        except Exception:
-            pass
-    if not raw:
-        try:
-            raw = socket.gethostname().strip()
-        except Exception:
-            with _NET_CACHE_LOCK:
-                _MDNS_CACHE.update({"ts": time.monotonic(), "host": None, "loaded": True})
-            return None
-
-    # Strip any existing trailing .local (case-insensitive)
-    clean = re.sub(r"(\.local)+$", "", raw, flags=re.IGNORECASE).strip(".")
-    result = f"{clean}.local" if (clean and re.fullmatch(r"[A-Za-z0-9-]+", clean)) else None
-    with _NET_CACHE_LOCK:
-        _MDNS_CACHE.update({"ts": time.monotonic(), "host": result, "loaded": True})
-    return result
 
 
 def get_install_location_warning(base_path: Optional[Path] = None) -> Optional[str]:

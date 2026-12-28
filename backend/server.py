@@ -68,7 +68,6 @@ from .config import (
     get_lan_access_token,
     get_local_ip,
     get_local_ips,
-    get_mdns_hostname,
     load_config,
     regenerate_lan_access_token,
     update_config,
@@ -524,16 +523,14 @@ async def api_status(request: Request) -> Dict[str, Any]:
             "heavy_files_path": "",
             "lan_url": "",
             "lan_ips": [],
-            "mdns_url": None,
             "port": int(cfg.get("port", 8765)),
             "install_warning": None,
         }
 
     auth = await bot_manager.get_auth_status()
     cfg = load_config()
-    lan_ips, mdns_host, inbox_files, heavy_summary, cache_stats, stats, backup_tg_url = await asyncio.gather(
+    lan_ips, inbox_files, heavy_summary, cache_stats, stats, backup_tg_url = await asyncio.gather(
         asyncio.to_thread(get_local_ips),
-        asyncio.to_thread(get_mdns_hostname),
         asyncio.to_thread(bot_manager.scan_inbox_files, False),
         asyncio.to_thread(bot_manager.get_heavy_queue_summary),
         asyncio.to_thread(_get_cache_stats_sync),
@@ -543,7 +540,6 @@ async def api_status(request: Request) -> Dict[str, Any]:
     ip = lan_ips[0] if lan_ips else "127.0.0.1"
     port = int(cfg.get("port", 8765))
     lan_tok = get_lan_access_token(persist=False)
-    mdns_url = build_lan_qr_url(f"http://{mdns_host}:{port}", lan_tok) if mdns_host else None
 
     heavy_info = dict(bot_manager.heavy_state)
     heavy_info["topic_title"] = bot_manager.get_active_heavy_topic_title()
@@ -568,7 +564,6 @@ async def api_status(request: Request) -> Dict[str, Any]:
         "heavy_files_path": str(HEAVY_DIR) if is_local else "",
         "lan_url": build_lan_qr_url(f"http://{ip}:{port}", lan_tok),
         "lan_ips": [build_lan_qr_url(f"http://{cand}:{port}", lan_tok) for cand in lan_ips],
-        "mdns_url": mdns_url,
         "port": port,
         "install_warning": get_install_location_warning() if is_local else None,
         "cache_stats": cache_stats,
@@ -729,6 +724,7 @@ def _scan_picked_folder_summary(folder: Path) -> Dict[str, Any]:
         "name": folder.name or str(folder),
         "count": len(report["files"]),
         "heavy_count": int(report["heavy_count"]),
+        "heavy_files": list(report.get("heavy_files") or []),
         "unsupported_count": int(report["unsupported_count"]),
         "unsupported_exts": list(report["unsupported_exts"]),
         "album_names": list(report["album_names"]),
@@ -1066,6 +1062,8 @@ def _copy_files_to_clipboard_native(paths: List[Path]) -> None:
     payload_json = json.dumps(str_paths, ensure_ascii=False)
 
     if sys.platform == "darwin":
+        # Use pure NSURL file objects (no legacy NSFilenamesPboardType override) so Telegram for macOS
+        # reads the exact same file-URL pasteboard item as Finder Cmd+C and preserves video previews.
         jxa = (
             'ObjC.import("AppKit");\n'
             'ObjC.import("Foundation");\n'
@@ -1075,14 +1073,11 @@ def _copy_files_to_clipboard_native(paths: List[Path]) -> None:
             'var pb = $.NSPasteboard.generalPasteboard;\n'
             'pb.clearContents;\n'
             'var urls = $.NSMutableArray.alloc.init;\n'
-            'var nsPaths = $.NSMutableArray.alloc.init;\n'
             'for (var i = 0; i < paths.length; i++) {\n'
-            '  urls.addObject($.NSURL.fileURLWithPath(paths[i]));\n'
-            '  nsPaths.addObject($(paths[i]));\n'
+            '  urls.addObject($.NSURL.fileURLWithPathIsDirectory(paths[i], false));\n'
             '}\n'
-            'var ok1 = pb.writeObjects(urls);\n'
-            'var ok2 = pb.setPropertyListForType(nsPaths, $.NSFilenamesPboardType);\n'
-            'if (!ok1 && !ok2) { throw new Error("NSPasteboard write failed"); }\n'
+            'var ok = pb.writeObjects(urls);\n'
+            'if (!ok) { throw new Error("NSPasteboard write failed"); }\n'
             '"OK:" + paths.length;\n'
         )
         proc = subprocess.run(
@@ -1198,6 +1193,40 @@ async def api_heavy_copy_batch(
 async def api_heavy_clear_external(request: Request) -> Dict[str, Any]:
     _require_local_request(request, "action_clear_heavy")
     return await bot_manager.clear_external_heavy_queue()
+
+
+def _reveal_files_native(paths: List[Path]) -> None:
+    """Opens Finder / Explorer highlighting the queued large files for easy drag-and-drop into Telegram."""
+    existing = [str(Path(p).resolve()) for p in paths if Path(p).exists()]
+    if not existing:
+        raise RuntimeError(bt("err_heavy_drive_offline"))
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", *existing[:20]])
+        return
+    if sys.platform == "win32":
+        subprocess.Popen(["explorer", f"/select,{existing[0]}"], creationflags=_SUBPROC_FLAGS)
+        return
+    parent = str(Path(existing[0]).parent)
+    if shutil.which("xdg-open"):
+        subprocess.Popen(["xdg-open", parent])
+        return
+    raise RuntimeError(bt("err_pick_unsupported"))
+
+
+@app.post("/api/heavy/reveal")
+async def api_heavy_reveal(request: Request) -> Dict[str, Any]:
+    _require_local_request(request, "action_open_folder")
+    entries = await asyncio.to_thread(bot_manager._collect_unified_heavy_entries)
+    paths = [Path(e["path"]) for e in entries if e.get("exists")]
+    if not entries:
+        raise HTTPException(status_code=400, detail=bt("heavy_empty"))
+    if not paths:
+        raise HTTPException(status_code=400, detail=bt("err_heavy_drive_offline"))
+    try:
+        await asyncio.to_thread(_reveal_files_native, paths)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=bt("err_open_folder", err=redact_token(str(e))))
+    return {"ok": True, "count": len(paths)}
 
 
 @app.post("/api/heavy/stop")
@@ -2048,18 +2077,14 @@ async def api_sync() -> Dict[str, Any]:
 
 @app.get("/api/qr")
 async def api_qr(
-    mode: str = Query(default="ip"),
     ip: Optional[str] = Query(default=None),
 ) -> Response:
     cfg = load_config()
     port = int(cfg.get("port", 8765))
     lan_ips = get_local_ips()
-    mdns_host = get_mdns_hostname()
     lan_tok = get_lan_access_token(persist=True)
 
-    if mode == "mdns" and mdns_host:
-        base_url = f"http://{mdns_host}:{port}"
-    elif ip and ip in lan_ips:
+    if ip and ip in lan_ips:
         base_url = f"http://{ip}:{port}"
     else:
         primary_ip = lan_ips[0] if lan_ips else get_local_ip()
@@ -2081,17 +2106,13 @@ async def api_lan_regenerate_key(request: Request) -> Dict[str, Any]:
     _require_local_request(request, "action_regen_qr")
     cfg = load_config()
     port = int(cfg.get("port", 8765))
-    lan_ips, mdns_host = await asyncio.gather(
-        asyncio.to_thread(get_local_ips),
-        asyncio.to_thread(get_mdns_hostname),
-    )
+    lan_ips = await asyncio.to_thread(get_local_ips)
     new_tok = await asyncio.to_thread(regenerate_lan_access_token)
     ip = lan_ips[0] if lan_ips else "127.0.0.1"
     return {
         "ok": True,
         "lan_url": build_lan_qr_url(f"http://{ip}:{port}", new_tok),
         "lan_ips": [build_lan_qr_url(f"http://{cand}:{port}", new_tok) for cand in lan_ips],
-        "mdns_url": build_lan_qr_url(f"http://{mdns_host}:{port}", new_tok) if mdns_host else None,
     }
 
 

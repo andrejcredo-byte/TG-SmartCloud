@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=36" />
   <title>TG SmartCloud</title>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=194" />
-  <link rel="stylesheet" href="/styles.css?v=64" />
+  <link rel="stylesheet" href="/styles.css?v=65" />
 </head>
 <body>
   <!-- AUTH SCREEN (Telegram Bot API only) -->
@@ -333,6 +333,7 @@
       <div id="statusBanner" class="status-banner hidden">
         <div id="statusBannerText" style="flex:1;min-width:0;" data-i18n="banner.uploading">Загрузка...</div>
         <div class="progress-bar"><div id="statusProgressFill" class="progress-bar-fill"></div></div>
+        <button id="bannerHeavyBtn" class="btn hidden" style="padding:6px 12px;font-size:12.5px;flex-shrink:0;" type="button"></button>
         <button id="pauseUploadBtn" class="btn" style="padding:6px 12px;font-size:12.5px;flex-shrink:0;" data-i18n="banner.pause">Пауза</button>
         <button id="stopUploadBtn" class="btn btn-danger hidden" style="padding:6px 12px;font-size:12.5px;flex-shrink:0;" data-i18n="banner.stop">Остановить</button>
       </div>
@@ -480,6 +481,10 @@
                 <span id="pickedFolderBadge" class="nav-badge">0</span>
               </div>
               <div id="pickedFolderMeta" class="picked-folder-meta"></div>
+              <details id="pickedFolderHeavyDetails" class="heavy-files-details hidden">
+                <summary id="pickedFolderHeavySummary"></summary>
+                <div id="pickedFolderHeavyList" class="heavy-files-list"></div>
+              </details>
               <div id="pickedFolderSkipped" class="picked-folder-skipped hidden"></div>
               <label id="preserveFoldersRow" class="folder-album-toggle hidden">
                 <input type="checkbox" id="preserveFoldersCheck" />
@@ -520,12 +525,17 @@
             <div id="heavyStatusText" style="font-size:12.5px;color:var(--muted);line-height:1.45;"></div>
             <div id="heavyPasteHint" class="heavy-paste-hint hidden"></div>
             <div id="heavyWarnings" class="heavy-warnings hidden"></div>
+            <details id="heavyFilesListDetails" class="heavy-files-details hidden">
+              <summary id="heavyFilesListSummary"></summary>
+              <div id="heavyFilesList" class="heavy-files-list"></div>
+            </details>
             <div id="heavyAllCopiedNote" class="heavy-copied-note hidden" data-i18n="upload.heavyAllCopiedNote">Все файлы вставлены — Telegram догружает их в фоне. Просто не закрывайте программу, пока счётчик не дойдёт до 0.</div>
             <div id="heavyLastEvent" class="hidden" style="font-size:12px;color:#30d158;"></div>
             <div id="heavyRestoreCloudNote" class="heavy-warnings hidden" data-i18n="upload.heavyRestoreCloud">Откройте ваш сайт на Cloudflare один раз, чтобы вернуть кнопки входа в Telegram.</div>
             <div class="upload-card-actions">
               <button id="prepareHeavyBtn" class="btn btn-primary" style="flex:1;font-size:13px;" data-i18n="upload.heavyPrepareBtn">Подготовить и включить разбор</button>
               <button id="copyHeavyBatchBtn" class="btn btn-primary hidden" style="flex:1;font-size:13px;"></button>
+              <button id="revealHeavyFilesBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.heavyRevealBtn">Показать в Finder</button>
               <button id="stopHeavyBtn" class="btn btn-danger hidden" style="font-size:13px;" data-i18n="upload.heavyStopBtn">Остановить</button>
               <button id="openHeavyFolderBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.heavyOpenBtn" data-i18n-title="upload.heavyOpenTitle" title="Открыть папку heavy_files/ на компьютере">Открыть heavy_files/</button>
               <button id="clearHeavyExternalBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.heavyClearBtn" data-i18n-title="upload.heavyClearTitle" title="Убрать внешние файлы из списка (оригиналы на диске останутся)">Очистить список</button>
@@ -586,7 +596,6 @@
       </div>
       <div id="qrModeTabs" class="segmented-glass" style="margin-bottom:12px;">
         <button id="qrTabIpBtn" class="seg-btn active" data-i18n="qr.tabIp">Wi-Fi IP</button>
-        <button id="qrTabMdnsBtn" class="seg-btn" data-i18n="qr.tabMdns">Адрес .local (Mac + iPhone)</button>
         <button id="qrTabCloudBtn" class="seg-btn hidden" data-i18n="qr.tabCloud">Cloudflare</button>
       </div>
       <div id="qrLocalPane">
@@ -611,18 +620,18 @@
       <div id="qrCloudPane" class="hidden cf-pane">
         <div class="cf-intro" data-i18n="cf.intro">Бесплатный личный сайт на Cloudflare (без карты и без домена): работает везде, даже когда компьютер выключен.</div>
         <div class="cf-step">
-          <div class="cf-step-title" data-i18n="cf.step1Title">1. Создайте свой сайт в 1 клик</div>
+          <div class="cf-step-title" data-i18n="cf.step1Title">1. Создайте свой сайт в 1 клик (~5–10 мин вместе с шагом 2)</div>
           <div class="cf-step-hint" data-i18n-html="cf.step1Hint">Сначала загрузите архив через компьютер. Понадобятся бесплатные аккаунты <b>Cloudflare</b> и <b>GitHub</b> (или GitLab) — на экране деплоя можно отметить <b>Create private Git repository</b>, чтобы копия кода была приватной.</div>
           <a id="cfDeployBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-full" style="text-decoration:none;margin-top:8px;" data-i18n="cf.deployBtn">Deploy to Cloudflare</a>
           <div id="cfDeployMissing" class="cf-note hidden" data-i18n="cf.deployPending">Ссылка на кнопку появится после публикации репозитория на GitHub.</div>
         </div>
         <div class="cf-step">
-          <div class="cf-step-title" data-i18n="cf.step2Title">2. По очереди скопируйте данные в окна Cloudflare</div>
+          <div class="cf-step-title" data-i18n="cf.step2Title">2. Заполните 4 поля в Cloudflare</div>
           <div class="cf-copy-row">
             <label for="cfBotTokenVal">BOT_TOKEN</label>
             <div class="cf-input-group">
               <input id="cfBotTokenVal" class="input" type="password" readonly />
-              <button id="cfToggleBotTokenBtn" class="btn" type="button" data-i18n-title="cf.toggleTokenTitle" title="Показать / скрыть" style="padding:0 10px;">👁</button>
+              <button id="cfToggleBotTokenBtn" class="btn" type="button" data-i18n-title="cf.toggleTokenTitle" title="Показать / скрыть" aria-pressed="false" style="padding:0 10px;display:inline-flex;align-items:center;justify-content:center;"><svg class="sf-icon icon-eye-open" viewBox="0 0 24 24"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="sf-icon icon-eye-off hidden" viewBox="0 0 24 24"><path d="M10.7 5.7A10.9 10.9 0 0 1 12 5.5c6.2 0 10 6.5 10 6.5a18.2 18.2 0 0 1-3.2 4.1"/><path d="M6.6 6.6A18.3 18.3 0 0 0 2 12s3.8 6.5 10 6.5a10.7 10.7 0 0 0 5.4-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg></button>
               <button id="cfCopyBotTokenBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
             </div>
           </div>
@@ -651,8 +660,8 @@
           <div class="cf-step-hint" style="margin-top:8px;" data-i18n-html="cf.botStartHint">Важно: перед первым входом на сайте откройте личный чат со своим ботом в Telegram и нажмите <b>Start</b> («Запустить»).</div>
         </div>
         <div class="cf-step">
-          <div class="cf-step-title" data-i18n="cf.step3Title">3. Подключите сайт и перенесите список + превью</div>
-          <div class="cf-step-hint" data-i18n-html="cf.step3Hint">Откройте новый сайт → войдите по номеру и кнопке в боте → нажмите <b>«Телефон»</b> → скопируйте адрес и код подключения сюда. Оригиналы уже в Telegram, отправятся только карточки и превью 400px.</div>
+          <div class="cf-step-title" data-i18n="cf.step3Title">3. Подключите сайт и синхронизируйте галерею одной кнопкой (~1–10 мин)</div>
+          <div class="cf-step-hint" data-i18n-html="cf.step3Hint">Откройте созданный сайт и войдите через Telegram. Нажмите там <b>«Телефон»</b> — увидите адрес сайта и одноразовый код подключения. Вставьте их ниже и нажмите <b>«Отправить на сайт»</b>: программа сама перенесёт галерею и превью, а оригиналы останутся в Telegram.</div>
           <div class="cf-copy-row">
             <label for="cfSiteUrlInput" data-i18n="cf.siteUrlLabel">Адрес вашего сайта</label>
             <input id="cfSiteUrlInput" class="input" type="url" placeholder="https://tg-smartcloud.example.workers.dev" />
@@ -899,9 +908,9 @@
   <div id="appToast" class="app-toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/vendor/leaflet/leaflet.js?v=194"></script>
-  <script src="/i18n.js?v=74"></script>
+  <script src="/i18n.js?v=75"></script>
   <script src="/client-zip.js?v=1"></script>
   <script src="/cloud-auth.js?v=1"></script>
-  <script src="/app.js?v=82"></script>
+  <script src="/app.js?v=83"></script>
 </body>
 </html>

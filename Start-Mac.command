@@ -110,9 +110,15 @@ if [ -z "$PYTHON_BIN" ]; then
   UV_BIN="$(find_uv || true)"
   if [ -z "$UV_BIN" ]; then
     echo "Downloading helper tool (uv)..."
-    if curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh; then
-      UV_BIN="$(find_uv || true)"
+    TMP_UV_SCRIPT="$(mktemp "${TMPDIR:-/tmp}/tgsc_uv_install.XXXXXX")"
+    if curl -fL --progress-bar --connect-timeout 15 --max-time 90 https://astral.sh/uv/install.sh -o "$TMP_UV_SCRIPT"; then
+      if env UV_NO_MODIFY_PATH=1 sh "$TMP_UV_SCRIPT"; then
+        UV_BIN="$(find_uv || true)"
+      fi
+    else
+      echo "Could not download uv installer (network timeout or blocked)."
     fi
+    rm -f "$TMP_UV_SCRIPT"
   fi
   if [ -n "$UV_BIN" ]; then
     echo "Downloading portable Python 3.12 and preparing .venv..."
@@ -219,7 +225,7 @@ if [ "$NEED_INSTALL" -eq 1 ]; then
   echo ""
 fi
 
-# 6. Detect real Wi-Fi LAN IP (filtering VPN / 169.254.x.x APIPA) and .local address
+# 6. Detect real Wi-Fi LAN IP (filtering VPN / 169.254.x.x APIPA)
 LAN_IP="$("$VENV_PY" -c 'from backend.config import get_local_ip; print(get_local_ip())' 2>/dev/null || true)"
 if [ -z "$LAN_IP" ]; then
   for iface in en0 en1 en2 en3 en4 en5 en6; do
@@ -232,14 +238,8 @@ if [ -z "$LAN_IP" ]; then
 fi
 [ -n "$LAN_IP" ] || LAN_IP="127.0.0.1"
 
-MDNS_RAW="$(scutil --get LocalHostName 2>/dev/null || true)"
-MDNS_HOST="${MDNS_RAW%.local}"
-
 echo "This computer:         http://localhost:${PORT}"
 echo "Phone (Wi-Fi):         http://${LAN_IP}:${PORT}"
-if [ -n "$MDNS_HOST" ]; then
-  echo "iPhone (.local):       http://${MDNS_HOST}.local:${PORT}"
-fi
 echo ""
 echo "Tip: in the gallery, click \"Upload\" -> \"Choose folder\" (originals stay untouched)."
 echo ""

@@ -56,7 +56,6 @@ const state = {
   pickedFolder: null,
   lanUrl: "",
   lanIps: [],
-  mdnsUrl: "",
   qrMode: "ip",
   qrSelectedIp: "",
   activeZipJobId: null,
@@ -558,6 +557,23 @@ function renderPickedFolderUI() {
       $("pickedFolderMeta").textContent = t("upload.folderFound", { count: cnt });
     }
   }
+  const pfHeavyDetails = $("pickedFolderHeavyDetails");
+  const pfHeavySummary = $("pickedFolderHeavySummary");
+  const pfHeavyList = $("pickedFolderHeavyList");
+  const pfHeavyFiles = Array.isArray(pf.heavy_files) ? pf.heavy_files : [];
+  if (pfHeavyDetails && pfHeavySummary && pfHeavyList) {
+    if (pfHeavyFiles.length > 0) {
+      pfHeavySummary.textContent = t("upload.heavyListSummary", { count: pfHeavyFiles.length });
+      pfHeavyList.innerHTML = pfHeavyFiles
+        .map((f) => `<div class="heavy-file-row"><span class="heavy-file-name" title="${escapeHtml(f.name || "")}">${escapeHtml(f.name || "")}</span><span class="heavy-file-meta">${escapeHtml(formatBytes(f.size || 0))}</span></div>`)
+        .join("");
+      pfHeavyDetails.classList.remove("hidden");
+    } else {
+      pfHeavyDetails.classList.add("hidden");
+      pfHeavyDetails.open = false;
+      pfHeavyList.innerHTML = "";
+    }
+  }
   const skippedEl = $("pickedFolderSkipped");
   if (skippedEl) {
     if (skippedCnt > 0) {
@@ -626,7 +642,6 @@ function updateToolsAndLocalUI(data) {
   state.hostPlatform = String(data.platform || state.hostPlatform || "");
   state.lanUrl = data.lan_url || "";
   state.lanIps = Array.isArray(data.lan_ips) ? data.lan_ips : (state.lanUrl ? [state.lanUrl] : []);
-  state.mdnsUrl = data.mdns_url || "";
 
   if ($("authLanLockedPane")) $("authLanLockedPane").classList.toggle("hidden", !state.lanLocked);
   if ($("authCloudPane")) $("authCloudPane").classList.toggle("hidden", !state.cloudMode);
@@ -653,7 +668,6 @@ function updateToolsAndLocalUI(data) {
 
   if ($("openInboxFolderBtn")) $("openInboxFolderBtn").classList.toggle("hidden", !state.isLocalClient);
   if ($("regenLanKeyBtn")) $("regenLanKeyBtn").classList.toggle("hidden", !state.isLocalClient);
-  if ($("qrTabMdnsBtn")) $("qrTabMdnsBtn").classList.toggle("hidden", state.cloudMode || !state.mdnsUrl);
   if ($("qrTabCloudBtn")) $("qrTabCloudBtn").classList.toggle("hidden", !state.isLocalClient);
 
   if ($("installWarningBanner") && $("installWarningText")) {
@@ -749,6 +763,23 @@ function updateToolsAndLocalUI(data) {
       $("heavyWarnings").innerHTML = warns.map((w) => `<div>${escapeHtml(w)}</div>`).join("");
     }
   }
+  const hListDetails = $("heavyFilesListDetails");
+  const hListSummary = $("heavyFilesListSummary");
+  const hListEl = $("heavyFilesList");
+  const hFiles = Array.isArray(heavy.files) ? heavy.files : [];
+  if (hListDetails && hListSummary && hListEl) {
+    if (hFiles.length > 0) {
+      hListSummary.textContent = t("upload.heavyQueueListSummary", { count: hFiles.length });
+      hListEl.innerHTML = hFiles
+        .map((f) => `<div class="heavy-file-row"><span class="heavy-file-name" title="${escapeHtml(f.name || "")}">${f.copied ? '<span class="heavy-file-copied">✓</span>' : ""}${escapeHtml(f.name || "")}</span><span class="heavy-file-meta">${escapeHtml(formatBytes(f.size || 0))}</span></div>`)
+        .join("");
+      hListDetails.classList.remove("hidden");
+    } else {
+      hListDetails.classList.add("hidden");
+      hListDetails.open = false;
+      hListEl.innerHTML = "";
+    }
+  }
   const allCopied = Boolean(heavy.all_copied && heavyCnt > 0);
   if ($("heavyAllCopiedNote")) {
     $("heavyAllCopiedNote").classList.toggle("hidden", !(heavy.running && allCopied));
@@ -794,6 +825,11 @@ function updateToolsAndLocalUI(data) {
       }
       copyBtn.disabled = false;
     }
+  }
+  if ($("revealHeavyFilesBtn")) {
+    const revealBtn = $("revealHeavyFilesBtn");
+    revealBtn.classList.toggle("hidden", !(state.isLocalClient && heavyCnt > 0));
+    revealBtn.textContent = isMacHost ? t("upload.heavyRevealBtn") : t("upload.heavyRevealBtnWin");
   }
   if ($("stopHeavyBtn")) {
     $("stopHeavyBtn").classList.toggle("hidden", !heavy.running);
@@ -946,6 +982,13 @@ function updateBannerUI(upload, heavyState = null) {
   const banner = $("statusBanner");
   const pauseBtn = $("pauseUploadBtn");
   const stopBtn = $("stopUploadBtn");
+  const heavyBtn = $("bannerHeavyBtn");
+  const heavyCount = Number((heavyState && heavyState.total_count) ?? (state.heavySummary && state.heavySummary.total_count) ?? 0);
+  if (heavyBtn) {
+    const showHeavyBtn = Boolean(state.isLocalClient && heavyCount > 0 && upload && upload.running && !state.deleting);
+    heavyBtn.classList.toggle("hidden", !showHeavyBtn);
+    if (showHeavyBtn) heavyBtn.textContent = t("banner.heavyBtn", { count: heavyCount });
+  }
   if (state.deleting) {
     banner.classList.remove("hidden");
     pauseBtn.classList.add("hidden");
@@ -1217,6 +1260,9 @@ function renderStorySlide(transition = "") {
   const storyTgOverlay = $("storyTgOverlay");
   vid.pause();
   vid.onended = null;
+  vid.onloadeddata = null;
+  vid.oncanplay = null;
+  vid.style.aspectRatio = "";
   if (vid.hasAttribute("src")) {
     vid.removeAttribute("src");
     vid.load();
@@ -1228,11 +1274,26 @@ function renderStorySlide(transition = "") {
 
   const isPlayableVideo = item.media_type === "video" && !isTelegramOnly(item);
   if (isPlayableVideo) {
-    img.classList.add("hidden");
-    vid.classList.remove("hidden");
+    // Keep crisp thumbnail visible until first video frame is decoded so iOS never flashes
+    // a tiny black horizontal box before snapping to vertical portrait dimensions.
+    img.src = thumbUrl;
+    img.classList.remove("hidden");
+    vid.classList.add("hidden");
+    if (item.width && item.height) {
+      vid.style.aspectRatio = `${item.width} / ${item.height}`;
+    }
     vid.poster = thumbUrl;
     vid.muted = false;
+    const mySlideToken = (state.story._slideToken = (state.story._slideToken || 0) + 1);
+    const revealVideo = () => {
+      if (state.story._slideToken !== mySlideToken || !state.story.open) return;
+      img.classList.add("hidden");
+      vid.classList.remove("hidden");
+    };
+    vid.onloadeddata = revealVideo;
+    vid.oncanplay = revealVideo;
     vid.onerror = () => {
+      if (state.story._slideToken !== mySlideToken) return;
       vid.pause();
       vid.classList.add("hidden");
       img.classList.remove("hidden");
@@ -1249,12 +1310,16 @@ function renderStorySlide(transition = "") {
         storyTgOverlay.classList.remove("hidden");
       }
     };
+    vid.preload = "auto";
     vid.src = `/api/items/${item.id}/stream`;
-    vid.play().catch(() => {
-      // Autoplay with sound blocked on iOS/Chrome: retry muted so playback still starts smoothly
-      vid.muted = true;
-      vid.play().catch(() => {});
-    });
+    if (!state.story.paused && !state.story.holdPaused) {
+      vid.play().catch(() => {
+        if (state.story._slideToken !== mySlideToken) return;
+        // Autoplay with sound blocked on iOS/Chrome: retry muted so playback still starts smoothly
+        vid.muted = true;
+        vid.play().catch(() => {});
+      });
+    }
     vid.onended = () => nextStorySlide();
   } else {
     vid.classList.add("hidden");
@@ -1374,10 +1439,8 @@ function bindStoryGestures() {
     if (!target) return false;
     if (target.closest(".story-header, .story-actions, button, a, #storyTgOverlay")) return true;
     const vid = $("storyVideo");
-    if (vid && !vid.classList.contains("hidden") && target.closest("#storyVideo")) {
-      const r = vid.getBoundingClientRect();
-      if (clientY > r.bottom - 56) return true;
-    }
+    // Let ALL taps on the video reach native Play/Pause & controls (on iOS Safari Pause sits in the center!)
+    if (vid && !vid.classList.contains("hidden") && target.closest("#storyVideo")) return true;
     return false;
   };
 
@@ -3900,6 +3963,11 @@ function openLightbox(index, navHint = "") {
   imgEl.style.transition = "";
   imgEl.style.transform = "";
   imgEl.style.opacity = "";
+  imgEl.classList.remove("lb-slide-next", "lb-slide-prev");
+  vidEl.style.transition = "";
+  vidEl.style.transform = "";
+  vidEl.style.opacity = "";
+  vidEl.classList.remove("lb-slide-next", "lb-slide-prev");
   stopVideoElement(vidEl);
   if (tgOverlay) tgOverlay.classList.add("hidden");
 
@@ -5570,7 +5638,6 @@ function updateQrModalView() {
   const img = $("qrImage");
   const urlEl = $("lanUrlText");
   const ipBtn = $("qrTabIpBtn");
-  const mdnsBtn = $("qrTabMdnsBtn");
   const cloudBtn = $("qrTabCloudBtn");
   const localPane = $("qrLocalPane");
   const cloudPane = $("qrCloudPane");
@@ -5591,10 +5658,9 @@ function updateQrModalView() {
   if (modeTabs) modeTabs.classList.remove("hidden");
   if (cloudInfoPane) cloudInfoPane.classList.add("hidden");
 
-  if (state.qrMode === "mdns" && !state.mdnsUrl) state.qrMode = "ip";
+  if (state.qrMode !== "cloud") state.qrMode = "ip";
   if (state.qrMode === "cloud" && !state.isLocalClient) state.qrMode = "ip";
   if (ipBtn) ipBtn.classList.toggle("active", state.qrMode === "ip");
-  if (mdnsBtn) mdnsBtn.classList.toggle("active", state.qrMode === "mdns");
   if (cloudBtn) cloudBtn.classList.toggle("active", state.qrMode === "cloud");
 
   if (state.qrMode === "cloud") {
@@ -5606,13 +5672,6 @@ function updateQrModalView() {
   stopCloudSyncPolling();
   if (localPane) localPane.classList.remove("hidden");
   if (cloudPane) cloudPane.classList.add("hidden");
-
-  if (state.qrMode === "mdns" && state.mdnsUrl) {
-    if (ipPickerWrap) ipPickerWrap.classList.add("hidden");
-    if (urlEl) urlEl.textContent = state.mdnsUrl;
-    if (img) img.src = `/api/qr?mode=mdns&t=${Date.now()}`;
-    return;
-  }
 
   const ips = state.lanIps && state.lanIps.length ? state.lanIps : (state.lanUrl ? [state.lanUrl] : []);
   if (!state.qrSelectedIp || !ips.includes(state.qrSelectedIp)) {
@@ -6059,6 +6118,27 @@ function bindEvents() {
       }
     };
   }
+  if ($("revealHeavyFilesBtn")) {
+    $("revealHeavyFilesBtn").onclick = async () => {
+      const btn = $("revealHeavyFilesBtn");
+      btn.disabled = true;
+      try {
+        await api("/api/heavy/reveal", { method: "POST" });
+      } catch (e) {
+        showToast(e.message, 5000);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
+  if ($("bannerHeavyBtn")) {
+    $("bannerHeavyBtn").onclick = () => {
+      $("uploadModal")?.classList.remove("hidden");
+      setTimeout(() => {
+        $("heavyBox")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }, 60);
+    };
+  }
   if ($("clearHeavyExternalBtn")) {
     $("clearHeavyExternalBtn").onclick = async () => {
       const btn = $("clearHeavyExternalBtn");
@@ -6186,9 +6266,6 @@ function bindEvents() {
   if ($("qrTabIpBtn")) {
     $("qrTabIpBtn").onclick = () => { state.qrMode = "ip"; updateQrModalView(); };
   }
-  if ($("qrTabMdnsBtn")) {
-    $("qrTabMdnsBtn").onclick = () => { state.qrMode = "mdns"; updateQrModalView(); };
-  }
   if ($("qrTabCloudBtn")) {
     $("qrTabCloudBtn").onclick = () => { state.qrMode = "cloud"; updateQrModalView(); };
   }
@@ -6204,7 +6281,6 @@ function bindEvents() {
         if (res && res.ok) {
           state.lanUrl = res.lan_url || "";
           state.lanIps = Array.isArray(res.lan_ips) ? res.lan_ips : (state.lanUrl ? [state.lanUrl] : []);
-          state.mdnsUrl = res.mdns_url || "";
           state.qrSelectedIp = state.lanIps[0] || state.lanUrl || "";
           updateQrModalView();
           showToast(t("qr.keyRegened"));
@@ -6217,8 +6293,15 @@ function bindEvents() {
   if ($("cfToggleBotTokenBtn")) {
     $("cfToggleBotTokenBtn").onclick = () => {
       const inp = $("cfBotTokenVal");
-      if (!inp) return;
-      inp.type = inp.type === "password" ? "text" : "password";
+      const btn = $("cfToggleBotTokenBtn");
+      if (!inp || !btn) return;
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      const eyeOpen = btn.querySelector(".icon-eye-open");
+      const eyeOff = btn.querySelector(".icon-eye-off");
+      if (eyeOpen) eyeOpen.classList.toggle("hidden", show);
+      if (eyeOff) eyeOff.classList.toggle("hidden", !show);
+      btn.setAttribute("aria-pressed", show ? "true" : "false");
     };
   }
   if ($("cfCopyBotTokenBtn")) $("cfCopyBotTokenBtn").onclick = () => copyFieldText($("cfBotTokenVal")?.value);
