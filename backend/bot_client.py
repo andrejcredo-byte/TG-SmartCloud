@@ -1567,6 +1567,7 @@ class TGBotManager:
             "next_batch_end": next_batch_end,
             "next_batch_count": next_batch_count,
             "all_copied": total > 0 and remaining_to_copy == 0,
+            "topic_telegram_url": self.get_heavy_topic_telegram_url(),
             "files": [
                 {
                     "index": idx,
@@ -2608,6 +2609,21 @@ class TGBotManager:
                 topic_id = int(cfg["backup_topic_id"])
             except (TypeError, ValueError):
                 topic_id = None
+        if not topic_id or topic_id <= 1:
+            return None
+        return format_telegram_topic_link(int(chat_id), topic_id)
+
+    def get_heavy_topic_telegram_url(self) -> Optional[str]:
+        """Pure read-only lookup of the dynamic Telegram link to this group's heavy_inbox topic (never mixes different groups)."""
+        cfg = load_config()
+        chat_id = cfg.get("bot_chat_id")
+        if not chat_id:
+            return None
+        db_chat_id = db.get_db_meta("bot_chat_id")
+        if db_chat_id and str(db_chat_id) != str(int(chat_id)):
+            return None
+        heavy_topic = db.find_topic_by_kind("heavy_inbox")
+        topic_id = int(heavy_topic["topic_id"]) if (heavy_topic and heavy_topic.get("topic_id")) else None
         if not topic_id or topic_id <= 1:
             return None
         return format_telegram_topic_link(int(chat_id), topic_id)

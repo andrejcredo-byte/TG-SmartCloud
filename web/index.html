@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=36" />
   <title>TG SmartCloud</title>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=194" />
-  <link rel="stylesheet" href="/styles.css?v=66" />
+  <link rel="stylesheet" href="/styles.css?v=67" />
 </head>
 <body>
   <!-- AUTH SCREEN (Telegram Bot API only) -->
@@ -78,6 +78,9 @@
           <p id="authTgWaitText" class="auth-sub" style="margin-bottom:14px;" data-i18n-html="cloud.waitDesc">
             Бот отправил вам запрос в личные сообщения. Нажмите <b>«Разрешить вход»</b>.
           </p>
+          <div id="authTgStartHint" class="auth-tg-start-hint" data-i18n-html="cloud.waitStartHint">
+            Не пришло сообщение? Откройте личный чат со своим ботом в Telegram, нажмите <b>Start</b> («Запустить»), затем нажмите «Отмена» и войдите снова.
+          </div>
           <button id="authTgCancelBtn" class="btn btn-full" data-i18n="cloud.cancelBtn">Отмена</button>
         </div>
       </div>
@@ -87,11 +90,15 @@
           <div class="auth-steps-title" data-i18n="auth.stepsTitle">Настройка Telegram за 2 минуты:</div>
           <ol class="auth-steps-list">
             <li data-i18n-html="auth.step1">Откройте <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> → <code>/newbot</code> → скопируйте токен.</li>
-            <li data-i18n-html="auth.step2">Создайте <b>новую приватную группу</b>, сразу добавьте туда <code>@вашего_бота</code> и в настройках включите <b>«Темы»</b> <i>(до первого сообщения)</i>.</li>
-            <li data-i18n-html="auth.step3">Назначьте бота <b>админом</b> с правами <b>«Управление темами»</b> и <b>«Удаление сообщений»</b>.</li>
-            <li data-i18n-html="auth.step4">Напишите в тему <code>General</code> любое сообщение (например, <code>Привет</code>) и <b>закрепите</b> её вверху.</li>
-            <li data-i18n-html="auth.step5">Вставьте токен ниже и нажмите <b>«Подключить бота и открыть галерею»</b>.</li>
+            <li data-i18n-html="auth.step2">Создайте <b>новую приватную группу</b> (не канал) и сразу добавьте в неё <code>@вашего_бота</code>.</li>
+            <li data-i18n-html="auth.step3">Откройте настройки группы и включите <b>«Темы»</b> <i>(строго до первого сообщения)</i>.</li>
+            <li data-i18n-html="auth.step4">Назначьте бота <b>админом</b> с правами <b>«Управление темами»</b> и <b>«Удаление сообщений»</b>.</li>
+            <li data-i18n-html="auth.step5">Напишите в тему <code>General</code> любое сообщение (например, <code>Привет</code>) и <b>закрепите</b> её вверху.</li>
+            <li data-i18n-html="auth.step6">Вставьте токен ниже и нажмите <b>«Подключить бота и открыть галерею»</b>.</li>
           </ol>
+          <div class="auth-steps-note" data-i18n-html="auth.step24hHint">
+            Если при повторном подключении появилась ошибка 400 — напишите свежее сообщение (<code>Привет</code>) в любую тему группы и нажмите кнопку ниже ещё раз.
+          </div>
         </div>
         <div class="field">
           <label for="botTokenInput" data-i18n="auth.tokenLabel">Токен бота от @BotFather</label>
@@ -316,14 +323,6 @@
         </a>
       </div>
 
-      <!-- ONE-TIME PUBLIC WI-FI NOTICE -->
-      <div id="wifiNoticeBanner" class="wifi-notice-banner hidden">
-        <div class="wifi-notice-text" data-i18n-html="banner.wifi">
-          <b>Доступ по домашнему Wi-Fi:</b> галерея работает без пароля внутри вашей домашней сети, чтобы телефон открывался в один клик. Не запускайте программу в общественном Wi-Fi (кафе, отели, аэропорты).
-        </div>
-        <button id="dismissWifiNoticeBtn" class="btn" style="padding:6px 12px;font-size:12.5px;flex-shrink:0;" data-i18n="banner.gotIt">Понятно</button>
-      </div>
-
       <!-- AUTO WARNING IF LAUNCHED FROM DOWNLOADS / CLOUD DRIVE -->
       <div id="installWarningBanner" class="wifi-notice-banner hidden">
         <div id="installWarningText" class="wifi-notice-text"></div>
@@ -499,22 +498,24 @@
             </div>
           </div>
 
-          <!-- 2. SECONDARY: COMPACT INBOX/ CARD -->
-          <div id="pcInboxBox" class="inbox-box inbox-box-compact">
-            <div class="inbox-compact-head">
+          <!-- 2. SECONDARY: COMPACT COLLAPSIBLE INBOX/ CARD (AUTO-OPENS WHEN > 0) -->
+          <details id="pcInboxBox" class="inbox-box inbox-box-compact inbox-details">
+            <summary class="inbox-compact-head">
               <div class="inbox-compact-title">
                 <svg class="sf-icon" style="color:#5ac8fa;width:16px;height:16px;" viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.4 6.5 4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5l-1.4-6.5A2 2 0 0 0 16.6 5H7.4a2 2 0 0 0-2 1.5Z"/></svg>
                 <span data-i18n-html="upload.inboxTitle">Папка <code>inbox/</code></span>
               </div>
               <span class="inbox-queue-pill"><span data-i18n="upload.inboxQueue">В очереди:</span> <b id="inboxCountText">0</b></span>
+            </summary>
+            <div class="inbox-details-body">
+              <div id="inboxPathText" class="inbox-path" style="margin-bottom:6px;">inbox/</div>
+              <div style="font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:10px;" data-i18n-html="upload.inboxHint">После загрузки файлы переносятся в <code>uploaded/</code>, а &gt;50 МБ — в <code>heavy_files/</code>.</div>
+              <div class="upload-card-actions">
+                <button id="startInboxBtn" class="btn" style="flex:1;font-size:13px;" data-i18n="upload.inboxStartBtn">Загрузить всё из inbox/</button>
+                <button id="openInboxFolderBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.inboxOpenBtn" data-i18n-title="upload.inboxOpenTitle" title="Открыть папку inbox/ на компьютере">Открыть inbox/</button>
+              </div>
             </div>
-            <div id="inboxPathText" class="inbox-path" style="margin-bottom:6px;">inbox/</div>
-            <div style="font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:10px;" data-i18n-html="upload.inboxHint">После загрузки файлы переносятся в <code>uploaded/</code>, а &gt;50 МБ — в <code>heavy_files/</code>.</div>
-            <div class="upload-card-actions">
-              <button id="startInboxBtn" class="btn" style="flex:1;font-size:13px;" data-i18n="upload.inboxStartBtn">Загрузить всё из inbox/</button>
-              <button id="openInboxFolderBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.inboxOpenBtn" data-i18n-title="upload.inboxOpenTitle" title="Открыть папку inbox/ на компьютере">Открыть inbox/</button>
-            </div>
-          </div>
+          </details>
 
           <!-- 3. HEAVY FILES (>50 MB) — COMPLETELY HIDDEN WHILE COUNT IS 0 -->
           <div id="heavyBox" class="inbox-box heavy-box hidden">
@@ -532,6 +533,10 @@
             <div id="heavyAllCopiedNote" class="heavy-copied-note hidden" data-i18n="upload.heavyAllCopiedNote">Все файлы вставлены — Telegram догружает их в фоне. Просто не закрывайте программу, пока счётчик не дойдёт до 0.</div>
             <div id="heavyLastEvent" class="hidden" style="font-size:12px;color:#30d158;"></div>
             <div id="heavyRestoreCloudNote" class="heavy-warnings hidden" data-i18n="upload.heavyRestoreCloud">Откройте ваш сайт на Cloudflare один раз, чтобы вернуть кнопки входа в Telegram.</div>
+            <a id="openHeavyTgBtn" class="btn btn-full hidden" href="#" target="_blank" rel="noopener noreferrer" style="font-size:13px;text-decoration:none;margin-bottom:8px;">
+              <svg class="sf-icon" style="width:15px;height:15px;" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
+              <span data-i18n="upload.heavyOpenTgBtn">Открыть тему в Telegram</span>
+            </a>
             <div class="upload-card-actions">
               <button id="prepareHeavyBtn" class="btn btn-primary" style="flex:1;font-size:13px;" data-i18n="upload.heavyPrepareBtn">Подготовить и включить разбор</button>
               <button id="copyHeavyBatchBtn" class="btn btn-primary hidden" style="flex:1;font-size:13px;"></button>
@@ -591,7 +596,7 @@
   <div id="qrModal" class="modal-backdrop hidden">
     <div class="modal-card" style="max-width:480px;max-height:90vh;overflow-y:auto;">
       <div class="modal-head">
-        <h2 data-i18n="qr.title">Открыть на телефоне</h2>
+        <h2 id="qrModalTitle" data-i18n="qr.title">Открыть на телефоне</h2>
         <button class="btn btn-icon" id="closeQrModal" data-i18n-title="lb.closeTitle"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
       <div id="qrModeTabs" class="segmented-glass" style="margin-bottom:12px;">
@@ -642,20 +647,12 @@
               <button id="cfCopyChatIdBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
             </div>
           </div>
-          <div class="cf-note" style="margin:2px 0 8px;" data-i18n="cf.step2SplitHint">Два поля выше уже готовы — скопируйте их отсюда. Два поля ниже можно вписать сразу в Cloudflare (здесь — просто шпаргалка).</div>
-          <div class="cf-copy-row">
-            <label for="cfOwnerPhoneVal" data-i18n="cf.phoneLabel">OWNER_PHONE (международный формат с +)</label>
-            <div class="cf-input-group">
-              <input id="cfOwnerPhoneVal" class="input" type="text" placeholder="+15551234567" />
-              <button id="cfCopyPhoneBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
-            </div>
-          </div>
-          <div class="cf-copy-row">
-            <label for="cfOwnerTgIdVal" data-i18n-html="cf.tgIdLabel">OWNER_TG_ID (только цифры из <a href="https://t.me/userinfobot" target="_blank" rel="noopener noreferrer">@userinfobot</a>)</label>
-            <div class="cf-input-group">
-              <input id="cfOwnerTgIdVal" class="input" type="text" inputmode="numeric" placeholder="123456789" />
-              <button id="cfCopyTgIdBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
-            </div>
+          <div class="cf-direct-box">
+            <div class="cf-direct-title" data-i18n="cf.step2DirectTitle">А эти 2 поля впишите сразу на странице Cloudflare:</div>
+            <ul class="cf-direct-list">
+              <li data-i18n-html="cf.step2PhoneItem"><b>OWNER_PHONE</b> — ваш номер телефона в Telegram с <code>+</code> (например, <code>+79991234567</code>)</li>
+              <li data-i18n-html="cf.step2TgIdItem"><b>OWNER_TG_ID</b> — только цифры вашего ID (узнать за секунду в <a href="https://t.me/userinfobot" target="_blank" rel="noopener noreferrer">@userinfobot</a>)</li>
+            </ul>
           </div>
           <div class="cf-step-hint" style="margin-top:8px;" data-i18n-html="cf.botStartHint">Важно: перед первым входом на сайте откройте личный чат со своим ботом в Telegram и нажмите <b>Start</b> («Запустить»).</div>
         </div>
@@ -686,6 +683,11 @@
             <div class="zip-progress-track"><div id="cfSyncFill" class="zip-progress-fill" style="width:0%;"></div></div>
           </div>
           <div id="cfSyncMeta" class="cf-note"></div>
+          <div id="cfLocalQrWrap" class="cf-qr-card hidden">
+            <div class="cf-qr-label" data-i18n="cf.qrScanHint">Отсканируйте камерой телефона, чтобы открыть ваш сайт:</div>
+            <img id="cfLocalQrImg" class="cf-qr-img" alt="Cloudflare QR" />
+            <a id="cfLocalSiteLink" class="qr-url" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;"></a>
+          </div>
         </div>
       </div>
       <div id="qrCloudInfoPane" class="hidden cf-pane">
@@ -713,6 +715,10 @@
               <button id="regenCloudTokenBtn" class="btn" type="button" style="font-size:11.5px;padding:5px 9px;" data-i18n="cloud.regenTokenBtn">Новый код</button>
             </div>
           </div>
+        </div>
+        <div id="cloudSiteQrWrap" class="cf-step cf-qr-card hidden">
+          <div class="cf-qr-label" data-i18n="cloud.qrScanHint">Открыть этот сайт на телефоне (наведите камеру):</div>
+          <img id="cloudSiteQrImg" class="cf-qr-img" alt="Cloudflare QR" />
         </div>
         <div class="qr-hints-box" data-i18n-html="qr.hintsCloud">
           <div><b>iPhone (Safari):</b> «Поделиться → На экран «Домой»» — откроется как полноценное приложение.</div>
@@ -908,9 +914,9 @@
   <div id="appToast" class="app-toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/vendor/leaflet/leaflet.js?v=194"></script>
-  <script src="/i18n.js?v=75"></script>
+  <script src="/i18n.js?v=76"></script>
   <script src="/client-zip.js?v=1"></script>
-  <script src="/cloud-auth.js?v=2"></script>
-  <script src="/app.js?v=84"></script>
+  <script src="/cloud-auth.js?v=3"></script>
+  <script src="/app.js?v=86"></script>
 </body>
 </html>

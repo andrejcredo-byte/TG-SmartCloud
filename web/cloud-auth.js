@@ -187,6 +187,20 @@ async function loadCloudInfoCard(fallbackUrl) {
   if ($("copyCloudUrlBtn")) $("copyCloudUrlBtn").onclick = () => copyCloudInput(urlInput);
   if ($("copyCloudTokenBtn")) $("copyCloudTokenBtn").onclick = () => copyCloudInput(tokenInput);
 
+  const siteUrl = (urlInput && urlInput.value) || fallbackUrl || window.location.origin;
+  const qrWrap = $("cloudSiteQrWrap");
+  const qrImg = $("cloudSiteQrImg");
+  if (qrWrap && qrImg) {
+    const cleanUrl = /^https?:\/\//i.test(String(siteUrl || "").trim()) ? String(siteUrl).trim() : "";
+    const qrSrc = cleanUrl ? buildCloudQrSvgDataUrl(cleanUrl) : "";
+    if (qrSrc) {
+      qrImg.src = qrSrc;
+      qrWrap.classList.remove("hidden");
+    } else {
+      qrWrap.classList.add("hidden");
+    }
+  }
+
   const regenBtn = $("regenCloudTokenBtn");
   if (regenBtn) {
     regenBtn.onclick = async () => {
@@ -259,4 +273,338 @@ function bindCloudAuthEvents() {
   }
   if ($("cloudLoginBtn")) $("cloudLoginBtn").onclick = submitCloudLogin;
   if ($("authTgCancelBtn")) $("authTgCancelBtn").onclick = cancelCloudLogin;
+}
+
+/* Offline QR Code SVG generator (ISO/IEC 18004, Byte mode UTF-8, ECC-L, Versions 1..10, bit-exact with Python qrcode) */
+const _QR_PATTERN_POS = [
+  [], [6, 18], [6, 22], [6, 26], [6, 30],
+  [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50],
+];
+const _QR_RS_L = [
+  [1, 26, 19],
+  [1, 44, 34],
+  [1, 70, 55],
+  [1, 100, 80],
+  [1, 134, 108],
+  [2, 86, 68],
+  [2, 98, 78],
+  [2, 121, 97],
+  [2, 146, 116],
+  [2, 86, 68, 2, 87, 69],
+];
+const _QR_EXP = new Uint8Array(256);
+const _QR_LOG = new Uint8Array(256);
+(function _initQrGfTables() {
+  let x = 1;
+  for (let i = 0; i < 8; i++) _QR_EXP[i] = 1 << i;
+  for (let i = 8; i < 256; i++) {
+    _QR_EXP[i] = _QR_EXP[i - 4] ^ _QR_EXP[i - 5] ^ _QR_EXP[i - 6] ^ _QR_EXP[i - 8];
+  }
+  for (let i = 0; i < 255; i++) _QR_LOG[_QR_EXP[i]] = i;
+})();
+
+function _qrGexp(n) {
+  while (n < 0) n += 255;
+  while (n >= 256) n -= 255;
+  return _QR_EXP[n];
+}
+function _qrGlog(n) {
+  if (n < 1) throw new Error(`glog(${n})`);
+  return _QR_LOG[n];
+}
+function _qrPolyNorm(nums, shift) {
+  let off = 0;
+  while (off < nums.length && nums[off] === 0) off++;
+  const out = new Uint8Array(nums.length - off + shift);
+  for (let i = 0; i < nums.length - off; i++) out[i] = nums[i + off];
+  return out;
+}
+function _qrPolyMul(a, b) {
+  const num = new Uint8Array(a.length + b.length - 1);
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === 0) continue;
+    for (let j = 0; j < b.length; j++) {
+      if (b[j] === 0) continue;
+      num[i + j] ^= _qrGexp(_qrGlog(a[i]) + _qrGlog(b[j]));
+    }
+  }
+  return _qrPolyNorm(num, 0);
+}
+function _qrPolyMod(a, b) {
+  if (a.length - b.length < 0) return a;
+  const ratio = _qrGlog(a[0]) - _qrGlog(b[0]);
+  const num = new Uint8Array(a);
+  for (let i = 0; i < b.length; i++) {
+    if (b[i] !== 0) num[i] ^= _qrGexp(_qrGlog(b[i]) + ratio);
+  }
+  return _qrPolyMod(_qrPolyNorm(num, 0), b);
+}
+function _qrBchDigit(d) {
+  let digit = 0;
+  while (d !== 0) { digit++; d >>>= 1; }
+  return digit;
+}
+function _qrBchTypeInfo(data) {
+  let d = data << 10;
+  while (_qrBchDigit(d) - _qrBchDigit(1335) >= 0) {
+    d ^= 1335 << (_qrBchDigit(d) - _qrBchDigit(1335));
+  }
+  return ((data << 10) | d) ^ 21522;
+}
+function _qrBchTypeNumber(ver) {
+  let d = ver << 12;
+  while (_qrBchDigit(d) - _qrBchDigit(7973) >= 0) {
+    d ^= 7973 << (_qrBchDigit(d) - _qrBchDigit(7973));
+  }
+  return (ver << 12) | d;
+}
+function _qrMaskBit(pattern, i, j) {
+  switch (pattern) {
+    case 0: return (i + j) % 2 === 0;
+    case 1: return i % 2 === 0;
+    case 2: return j % 3 === 0;
+    case 3: return (i + j) % 3 === 0;
+    case 4: return (Math.floor(i / 2) + Math.floor(j / 3)) % 2 === 0;
+    case 5: return ((i * j) % 2) + ((i * j) % 3) === 0;
+    case 6: return (((i * j) % 2) + ((i * j) % 3)) % 2 === 0;
+    case 7: return (((i * j) % 3) + ((i + j) % 2)) % 2 === 0;
+    default: return false;
+  }
+}
+function _qrLostPoint(mods) {
+  const n = mods.length;
+  let pts = 0;
+  // Level 1: adjacent modules in row/col in same color
+  for (let r = 0; r < n; r++) {
+    let runR = 1, runC = 1;
+    for (let c = 1; c < n; c++) {
+      if (mods[r][c] === mods[r][c - 1]) runR++;
+      else { if (runR >= 5) pts += 3 + (runR - 5); runR = 1; }
+      if (mods[c][r] === mods[c - 1][r]) runC++;
+      else { if (runC >= 5) pts += 3 + (runC - 5); runC = 1; }
+    }
+    if (runR >= 5) pts += 3 + (runR - 5);
+    if (runC >= 5) pts += 3 + (runC - 5);
+  }
+  // Level 2: 2x2 blocks
+  for (let r = 0; r < n - 1; r++) {
+    for (let c = 0; c < n - 1; c++) {
+      const m = mods[r][c];
+      if (m === mods[r][c + 1] && m === mods[r + 1][c] && m === mods[r + 1][c + 1]) pts += 3;
+    }
+  }
+  // Level 3: finder-like patterns
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n - 6; c++) {
+      if (mods[r][c] && !mods[r][c + 1] && mods[r][c + 2] && mods[r][c + 3] && mods[r][c + 4] && !mods[r][c + 5] && mods[r][c + 6]) pts += 40;
+      if (mods[c][r] && !mods[c + 1][r] && mods[c + 2][r] && mods[c + 3][r] && mods[c + 4][r] && !mods[c + 5][r] && mods[c + 6][r]) pts += 40;
+    }
+  }
+  // Level 4: dark ratio
+  let dark = 0;
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (mods[r][c]) dark++;
+  const ratio = Math.abs((100 * dark) / (n * n) - 50) / 5;
+  pts += Math.floor(ratio) * 10;
+  return pts;
+}
+
+function computeQrMatrix(text, forcedMask = null) {
+  const str = String(text || "");
+  if (!str) return null;
+  const utf8 = typeof TextEncoder !== "undefined"
+    ? Array.from(new TextEncoder().encode(str))
+    : Array.from(unescape(encodeURIComponent(str)), (ch) => ch.charCodeAt(0));
+
+  let version = 0;
+  let blocks = null;
+  let totalDataBytes = 0;
+  for (let v = 1; v <= 10; v++) {
+    const spec = _QR_RS_L[v - 1];
+    const bList = [];
+    let cap = 0;
+    for (let i = 0; i < spec.length; i += 3) {
+      for (let k = 0; k < spec[i]; k++) {
+        bList.push({ total: spec[i + 1], data: spec[i + 2] });
+        cap += spec[i + 2];
+      }
+    }
+    const lenBits = v <= 9 ? 8 : 16;
+    if (4 + lenBits + utf8.length * 8 <= cap * 8) {
+      version = v;
+      blocks = bList;
+      totalDataBytes = cap;
+      break;
+    }
+  }
+  if (!version || !blocks) return null;
+
+  // Build bit buffer
+  const buf = [];
+  let bitLen = 0;
+  const putBits = (num, len) => {
+    for (let i = 0; i < len; i++) {
+      const bit = ((num >>> (len - i - 1)) & 1) === 1;
+      const idx = Math.floor(bitLen / 8);
+      if (buf.length <= idx) buf.push(0);
+      if (bit) buf[idx] |= 0x80 >>> (bitLen % 8);
+      bitLen++;
+    }
+  };
+  putBits(4, 4); // Byte mode
+  putBits(utf8.length, version <= 9 ? 8 : 16);
+  for (const b of utf8) putBits(b, 8);
+  if (bitLen + 4 <= totalDataBytes * 8) putBits(0, 4);
+  while (bitLen % 8 !== 0) putBits(0, 1);
+  let padToggle = true;
+  while (buf.length < totalDataBytes) {
+    putBits(padToggle ? 0xec : 0x11, 8);
+    padToggle = !padToggle;
+  }
+
+  // RS error correction & interleaving
+  let offset = 0;
+  let maxDc = 0, maxEc = 0;
+  const dcList = [], ecList = [];
+  for (const blk of blocks) {
+    const dcCount = blk.data;
+    const ecCount = blk.total - dcCount;
+    if (dcCount > maxDc) maxDc = dcCount;
+    if (ecCount > maxEc) maxEc = ecCount;
+    const dc = new Uint8Array(dcCount);
+    for (let i = 0; i < dcCount; i++) dc[i] = buf[offset + i] & 0xff;
+    offset += dcCount;
+
+    let rsPoly = new Uint8Array([1]);
+    for (let i = 0; i < ecCount; i++) {
+      rsPoly = _qrPolyMul(rsPoly, new Uint8Array([1, _qrGexp(i)]));
+    }
+    const rawPoly = _qrPolyNorm(dc, rsPoly.length - 1);
+    const modPoly = _qrPolyMod(rawPoly, rsPoly);
+    const ec = new Uint8Array(ecCount);
+    const modOff = modPoly.length - ecCount;
+    for (let i = 0; i < ecCount; i++) {
+      const mi = i + modOff;
+      ec[i] = mi >= 0 ? modPoly[mi] : 0;
+    }
+    dcList.push(dc);
+    ecList.push(ec);
+  }
+  const codewords = [];
+  for (let i = 0; i < maxDc; i++) for (const dc of dcList) if (i < dc.length) codewords.push(dc[i]);
+  for (let i = 0; i < maxEc; i++) for (const ec of ecList) if (i < ec.length) codewords.push(ec[i]);
+
+  const buildMatrix = (maskPattern, isTest) => {
+    const n = version * 4 + 17;
+    const m = Array.from({ length: n }, () => Array(n).fill(null));
+    const placeProbe = (row, col) => {
+      for (let r = -1; r <= 7; r++) {
+        if (row + r < 0 || row + r >= n) continue;
+        for (let c = -1; c <= 7; c++) {
+          if (col + c < 0 || col + c >= n) continue;
+          m[row + r][col + c] =
+            (r >= 0 && r <= 6 && (c === 0 || c === 6)) ||
+            (c >= 0 && c <= 6 && (r === 0 || r === 6)) ||
+            (r >= 2 && r <= 4 && c >= 2 && c <= 4);
+        }
+      }
+    };
+    placeProbe(0, 0);
+    placeProbe(n - 7, 0);
+    placeProbe(0, n - 7);
+
+    // Alignment patterns
+    const pos = _QR_PATTERN_POS[version - 1];
+    for (const row of pos) {
+      for (const col of pos) {
+        if (m[row][col] !== null) continue;
+        for (let r = -2; r <= 2; r++) {
+          for (let c = -2; c <= 2; c++) {
+            m[row + r][col + c] = r === -2 || r === 2 || c === -2 || c === 2 || (r === 0 && c === 0);
+          }
+        }
+      }
+    }
+    // Timing patterns
+    for (let r = 8; r < n - 8; r++) if (m[r][6] === null) m[r][6] = r % 2 === 0;
+    for (let c = 8; c < n - 8; c++) if (m[6][c] === null) m[6][c] = c % 2 === 0;
+
+    // Format info (ECC-L = 1)
+    const fmtBits = _qrBchTypeInfo((1 << 3) | maskPattern);
+    for (let i = 0; i < 15; i++) {
+      const mod = !isTest && ((fmtBits >>> i) & 1) === 1;
+      if (i < 6) m[i][8] = mod;
+      else if (i < 8) m[i + 1][8] = mod;
+      else m[n - 15 + i][8] = mod;
+
+      if (i < 8) m[8][n - i - 1] = mod;
+      else if (i < 9) m[8][15 - i] = mod;
+      else m[8][15 - i - 1] = mod;
+    }
+    m[n - 8][8] = !isTest;
+
+    // Version info (>= 7)
+    if (version >= 7) {
+      const vBits = _qrBchTypeNumber(version);
+      for (let i = 0; i < 18; i++) {
+        const mod = !isTest && ((vBits >>> i) & 1) === 1;
+        m[Math.floor(i / 3)][(i % 3) + n - 11] = mod;
+        m[(i % 3) + n - 11][Math.floor(i / 3)] = mod;
+      }
+    }
+
+    // Map codewords
+    let inc = -1, row = n - 1, bitIdx = 7, byteIdx = 0;
+    for (let col = n - 1; col > 0; col -= 2) {
+      const cc = col <= 6 ? col - 1 : col;
+      while (true) {
+        for (let cOff = 0; cOff < 2; cOff++) {
+          const c = cc - cOff;
+          if (m[row][c] === null) {
+            let dark = byteIdx < codewords.length ? ((codewords[byteIdx] >>> bitIdx) & 1) === 1 : false;
+            if (_qrMaskBit(maskPattern, row, c)) dark = !dark;
+            m[row][c] = dark;
+            bitIdx--;
+            if (bitIdx === -1) { byteIdx++; bitIdx = 7; }
+          }
+        }
+        row += inc;
+        if (row < 0 || row >= n) { row -= inc; inc = -inc; break; }
+      }
+    }
+    return m;
+  };
+
+  let bestMask = 0;
+  if (forcedMask !== null && forcedMask !== undefined && Number.isInteger(forcedMask) && forcedMask >= 0 && forcedMask <= 7) {
+    bestMask = forcedMask;
+  } else {
+    let minLost = Infinity;
+    for (let p = 0; p < 8; p++) {
+      const lost = _qrLostPoint(buildMatrix(p, true));
+      if (lost < minLost) { minLost = lost; bestMask = p; }
+    }
+  }
+  return buildMatrix(bestMask, false);
+}
+
+function buildCloudQrSvgDataUrl(text) {
+  const m = computeQrMatrix(text, null);
+  if (!m || !m.length) return "";
+  const n = m.length;
+  const q = 4;
+  const size = n + q * 2;
+  const parts = [];
+  for (let r = 0; r < n; r++) {
+    const row = m[r];
+    for (let c = 0; c < n; c++) {
+      if (row[c]) parts.push(`M${c + q} ${r + q}h1v1h-1z`);
+    }
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#ffffff"/><path fill="#000000" d="${parts.join("")}"/></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+if (typeof window !== "undefined") {
+  window.buildCloudQrSvgDataUrl = buildCloudQrSvgDataUrl;
+  window._computeQrMatrixForTest = computeQrMatrix;
 }

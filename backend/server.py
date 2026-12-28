@@ -2153,8 +2153,8 @@ class CloudConfigRequest(BaseModel):
     cloud_url: str = ""
     cloud_sync_token: str = ""
     keep_token: bool = True
-    cloud_owner_phone: str = ""
-    cloud_owner_tg_id: str = ""
+    cloud_owner_phone: Optional[str] = None
+    cloud_owner_tg_id: Optional[str] = None
     cloud_auto_sync: bool = True
 
 
@@ -2192,10 +2192,12 @@ async def api_cloud_save_config(request: Request, body: CloudConfigRequest) -> D
         raise HTTPException(status_code=400, detail=str(e))
     patch: Dict[str, Any] = {
         "cloud_url": clean_url,
-        "cloud_owner_phone": (body.cloud_owner_phone or "").strip()[:40],
-        "cloud_owner_tg_id": (body.cloud_owner_tg_id or "").strip()[:40],
         "cloud_auto_sync": bool(body.cloud_auto_sync),
     }
+    if body.cloud_owner_phone is not None:
+        patch["cloud_owner_phone"] = (body.cloud_owner_phone or "").strip()[:40]
+    if body.cloud_owner_tg_id is not None:
+        patch["cloud_owner_tg_id"] = (body.cloud_owner_tg_id or "").strip()[:40]
     raw_token = (body.cloud_sync_token or "").strip()
     if raw_token or not body.keep_token:
         patch["cloud_sync_token"] = raw_token

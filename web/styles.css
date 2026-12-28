@@ -3093,3 +3093,78 @@ a.tg-link-row:hover .tg-link-go { background: rgba(42,171,238,0.3); }
 }
 .heavy-file-reveal-btn:hover { background: rgba(90, 200, 250, 0.16); }
 .heavy-file-reveal-btn:disabled { opacity: 0.45; cursor: default; }
+
+/* UX overhaul: login hints, collapsible inbox/, Cloudflare checklist & QR */
+.auth-tg-start-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 9px 11px;
+  margin-bottom: 12px;
+  text-align: left;
+}
+.auth-steps-note {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+details.inbox-details > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  margin-bottom: 0;
+}
+details.inbox-details > summary::-webkit-details-marker { display: none; }
+details.inbox-details > summary::after {
+  content: "▾";
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: 6px;
+  transition: transform 0.18s ease;
+}
+details.inbox-details[open] > summary::after { transform: rotate(180deg); }
+.inbox-details-body { margin-top: 8px; }
+.cf-direct-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.82);
+}
+.cf-direct-title {
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+.cf-direct-list {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+.cf-direct-list li { margin-top: 3px; }
+.cf-qr-card {
+  text-align: center;
+  margin-top: 10px;
+}
+.cf-qr-label {
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.78);
+  margin-bottom: 8px;
+}
+.cf-qr-img {
+  width: 168px;
+  height: 168px;
+  border-radius: 18px;
+  background: #fff;
+  padding: 10px;
+  margin: 0 auto 8px;
+  display: block;
+}

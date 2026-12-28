@@ -65,7 +65,7 @@ Run from inside `cloud/` in this **exact** order:
 ## 3. First Login & Sync (never skip)
 1. **Tell the user to open their bot chat in Telegram and tap `Start` BEFORE logging in on the website.** Without this, Telegram cannot send the login confirmation button.
 2. User opens `https://<worker>.workers.dev/`, enters `OWNER_PHONE`, and confirms via the button in Telegram.
-3. On the website, click **Phone** (desktop) or `⋯ → Phone / Connection Code` (mobile), copy the **site URL** and **Connection Code** into the local app (**Phone → Cloudflare** tab), and click **Send to site**.
+3. On the website, click **Connect Computer (Connection Code)** right on the empty welcome screen *(or **Phone** on desktop / `⋯ → Phone / Connection Code` on mobile)*, copy the **site URL** and **Connection Code** into the local app (**Phone → Cloudflare** tab), and click **Send to site**.
 
 ## 4. Strict DO NOTs
 - **NEVER** propose or configure `api_id` / `api_hash`, MTProto, Telethon, or a local `telegram-bot-api` server (Bot Token only).

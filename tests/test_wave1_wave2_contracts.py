@@ -742,7 +742,122 @@ assert.equal(wu, 1, "expected lazy trash purge waitUntil to fire on /api/trash")
         self.assertIn("window.location.reload()", auth_js)
         # cloud/public must be synced with web/.
         self.assertEqual(auth_js, pub_auth_js)
-        self.assertIn("/cloud-auth.js?v=2", pub_index)
+        self.assertIn("/cloud-auth.js?v=3", pub_index)
+
+    def test_ux_packages_abc_dom_ids_heavy_url_and_qr_matrix_parity(self) -> None:
+        import urllib.parse
+        import qrcode
+        import qrcode.util
+
+        html = (ROOT / "web" / "index.html").read_text("utf-8")
+        app_js = (ROOT / "web" / "app.js").read_text("utf-8")
+        auth_js = (ROOT / "web" / "cloud-auth.js").read_text("utf-8")
+
+        # 1) Zero missing $("...") DOM ID lookups across app.js & cloud-auth.js
+        defined_ids: set[str] = set()
+        for src in (html, app_js, auth_js):
+            defined_ids.update(re.findall(r'\bid\s*=\s*["\'`]([a-zA-Z0-9_-]+)["\'`]', src))
+            defined_ids.update(re.findall(r'\.id\s*=\s*["\'`]([a-zA-Z0-9_-]+)["\'`]', src))
+
+        missing_ids: list[str] = []
+        for fname, src in (("app.js", app_js), ("cloud-auth.js", auth_js)):
+            for m in re.finditer(r'\$\(\s*["\']([a-zA-Z0-9_-]+)["\']\s*\)', src):
+                if m.group(1) not in defined_ids:
+                    missing_ids.append(f"{fname}:#{m.group(1)}")
+        self.assertEqual(missing_ids, [], f"Found orphan DOM ID lookups: {missing_ids}")
+
+        for expected_id in (
+            "emptyMainDesc",
+            "trashInfoText",
+            "similarSearchDesc",
+            "emptyCloudConnectBtn",
+            "openHeavyTgBtn",
+            "qrModalTitle",
+            "cfLocalQrImg",
+            "cloudSiteQrImg",
+            "authTgStartHint",
+        ):
+            self.assertIn(expected_id, defined_ids, f"Missing expected id={expected_id}")
+        for removed_id in ("wifiNoticeBanner", "cfOwnerPhoneVal", "cfOwnerTgIdVal"):
+            self.assertNotIn(removed_id, defined_ids, f"Removed id={removed_id} should not exist")
+        self.assertIn('<details id="pcInboxBox"', html)
+
+        # 2) Bit-exact QR matrix parity against Python qrcode across multiple URLs & masks
+        urls = [
+            "https://tg-smartcloud.workers.dev",
+            "https://tg-smartcloud-family-archive-2026.workers.dev",
+            "https://example.com/a?b=1&c=2",
+            "https://tg-smartcloud-very-long-subdomain-example-2026.workers.dev/path/with/many/segments?alpha=1234567890&beta=abcdefghij&gamma=0987654321",
+        ]
+        node_code = (
+            "const fs = require('fs'), vm = require('vm');\n"
+            "const code = fs.readFileSync(process.argv[1], 'utf8');\n"
+            "const ctx = { window: {}, TextEncoder, encodeURIComponent, Math, Uint8Array, Array, String, Number, Error };\n"
+            "vm.runInNewContext(code, ctx);\n"
+            "const urls = JSON.parse(process.argv[2]);\n"
+            "const out = {};\n"
+            "for (const u of urls) {\n"
+            "  out[u] = {\n"
+            "    auto: ctx.window._computeQrMatrixForTest(u, null),\n"
+            "    m0: ctx.window._computeQrMatrixForTest(u, 0),\n"
+            "    m5: ctx.window._computeQrMatrixForTest(u, 5),\n"
+            "    svg: ctx.window.buildCloudQrSvgDataUrl(u),\n"
+            "  };\n"
+            "}\n"
+            "process.stdout.write(JSON.stringify(out));\n"
+        )
+        proc = subprocess.run(
+            ["node", "-e", node_code, str(ROOT / "web" / "cloud-auth.js"), json.dumps(urls)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        qr_res = json.loads(proc.stdout)
+        for u in urls:
+            for key, mask in (("m0", 0), ("m5", 5)):
+                qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L, box_size=1, border=0, mask_pattern=mask)
+                qr.add_data(qrcode.util.QRData(u.encode("utf-8"), mode=qrcode.util.MODE_8BIT_BYTE))
+                qr.make(fit=True)
+                self.assertEqual(qr_res[u][key], qr.get_matrix(), f"QR mismatch for {u} mask={mask}")
+            # Auto-selected mask must match one of the 8 exact ISO masks
+            matched = False
+            for mask in range(8):
+                qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L, box_size=1, border=0, mask_pattern=mask)
+                qr.add_data(qrcode.util.QRData(u.encode("utf-8"), mode=qrcode.util.MODE_8BIT_BYTE))
+                qr.make(fit=True)
+                if qr_res[u]["auto"] == qr.get_matrix():
+                    matched = True
+                    break
+            self.assertTrue(matched, f"Auto QR matrix did not match any valid mask for {u}")
+            svg_url = qr_res[u]["svg"]
+            self.assertTrue(svg_url.startswith("data:image/svg+xml;charset=utf-8,"))
+            decoded_svg = urllib.parse.unquote(svg_url.split(",", 1)[1])
+            self.assertIn("<svg", decoded_svg)
+            self.assertIn("<path", decoded_svg)
+
+        # 3) heavy.topic_telegram_url returns exact t.me/c link and guards against group mismatch
+        chat_id = -100777888999
+        cfg_mod.save_config(
+            {
+                **cfg_mod.DEFAULT_CONFIG,
+                "bot_token": "123:TEST",
+                "bot_id": 123,
+                "bot_username": "demo_bot",
+                "bot_chat_id": chat_id,
+                "bot_chat_title": "Demo Archive",
+            }
+        )
+        db.set_db_meta("bot_chat_id", str(chat_id))
+        db.upsert_topic(42, "📥 Файлы более 50 МБ", kind="heavy_inbox")
+        client = TestClient(server.app)
+        st = client.get("/api/status").json()
+        self.assertEqual(st["heavy"]["topic_telegram_url"], "https://t.me/c/777888999/42")
+
+        # Mismatched db_meta chat_id must never leak another group's topic link
+        db.set_db_meta("bot_chat_id", "-100111222333")
+        st_mismatch = client.get("/api/status").json()
+        self.assertIsNone(st_mismatch["heavy"]["topic_telegram_url"])
 
 
 if __name__ == "__main__":

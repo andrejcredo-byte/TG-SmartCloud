@@ -62,14 +62,8 @@
 ## ⚠️ Important to Know Before Starting
 
 > [!IMPORTANT]
-> 1. **You need a NEW private group with Topics** — Telegram bots cannot read old message history from existing groups.
-> 2. **Golden rule:** upload and delete photos **only through TG SmartCloud**, not manually in Telegram chat (the only exception is the `📥 Files > 50 MB` topic).
-> 3. **For videos over 50 MB**, you will need the **Telegram** app installed on your computer (regular Telegram for macOS or Telegram Desktop — so they can be sent without compression).
-
-> [!WARNING]
-> - **Move the `TG-SmartCloud` folder out of Downloads and keep it safe!** Extract it to a permanent local folder (`~/TG-SmartCloud` on Mac or `C:\TG-SmartCloud` on Windows) — **NOT** in Downloads and **NOT** in iCloud Drive / OneDrive / Dropbox.
-> - **Disk usage:** crisp `1024px` preview thumbnails are cached in `data/thumbs/` so your gallery scrolls instantly. For a large **~150 GB (~15–20k photos)** archive, previews take about **2–4 GB** *(40–50× smaller than originals)*. If you accidentally delete the folder, your originals in Telegram stay safe — you can restore the catalog from the `Backup` topic and thumbnails will re-download automatically.
-> - **Wi-Fi access is protected by a QR key:** your phone opens the gallery with zero password typing via the secret key embedded in the QR code, while other devices on the same Wi-Fi network are blocked.
+> 1. **Permanent folder:** extract the app to `~/TG-SmartCloud` (Mac) or `C:\TG-SmartCloud` (Windows) — **do not** run it directly from Downloads or cloud-synced folders (iCloud Drive / OneDrive / Dropbox).
+> 2. **New private group with Topics:** Telegram bots cannot read old chat history — create a new group for your gallery and upload/delete media through TG SmartCloud *(the only manual chat exception is sending `>50 MB` videos via the Telegram desktop app)*.
 
 ---
 
@@ -77,7 +71,8 @@
 
 > [!TIP]
 > **Easiest way (with an AI assistant):** paste this repository link into **Antigravity**, **Codex**, **Cursor**, or **Claude Code** and say:  
-> `Install TG SmartCloud into a TG-SmartCloud folder (Home folder on Mac, C:\ on Windows), launch it, and walk me through connecting my Telegram bot.` *(If you also want the optional Cloudflare site, use `git clone` instead of the ZIP — the ZIP does not include `cloud/`, and the AI setup guide is in [AGENTS.md](AGENTS.md).)*
+> `Install TG SmartCloud into a TG-SmartCloud folder (Home folder on Mac, C:\ on Windows), launch it, and walk me through connecting my Telegram bot.`  
+> *For normal setup (including the Cloudflare site via the browser button), the `TG-SmartCloud.zip` download below is all you need. `git clone` is only required if an AI agent deploys Cloudflare directly from the terminal — see [AGENTS.md](AGENTS.md).*
 
 Download **[`TG-SmartCloud.zip` from Releases](https://github.com/andrejcredo-byte/TG-SmartCloud/releases/latest)** *(or clone this repo with `git clone`)* and follow the guide for your OS:
 
@@ -145,7 +140,7 @@ The **Upload** window adapts automatically to your device:
    - **Strictly read-only:** the app **never deletes, moves, or renames** any file in your folder (including Apple `.AAE` sidecars) — your originals remain untouched.
    - **Large videos (>50 MB):** they are **never copied** (**0 extra bytes** on your computer's drive, even from external hard drives!) — the app queues them and lets you paste them into Telegram in batches of up to 50 with one click.
 2. **Secondary method — `inbox/` folder (optional, safe to skip):**
-   - Compact card with a queue counter and **Upload all from `inbox/`** / **Open `inbox/`** buttons.
+   - While empty (`0`), it stays collapsed into a single compact row and expands automatically if files are placed inside.
    - Handy as a drop queue (e.g. when importing from iPhone). After upload, files up to 50 MB move to `uploaded/`, and files >50 MB move to `heavy_files/` (nothing is ever deleted automatically).
 3. **"Large files (over 50 MB)" card:**
    - Completely **hidden while count is `0`**. As soon as a video >50 MB is encountered, it appears automatically.
@@ -309,12 +304,12 @@ Want to open your gallery from your phone **anywhere** — like a personal iClou
 2. Click **[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)** *(inside the `Cloudflare` tab or above; the `cloud/` folder is pulled directly from GitHub)* → connect **GitHub** and **Cloudflare** *(optionally tick **Create private Git repository**; no card, domain, or R2 needed)* → fill in the 4 fields:
    - `BOT_TOKEN` — copy using the **Copy** button right inside the **`Cloudflare`** tab;
    - `CHAT_ID` — copy using the **Copy** button right inside the same tab *(starts with `-100`)*;
-   - `OWNER_PHONE` — your phone with country code (e.g., `+15551234567`) — enter it directly in Cloudflare *(optional in the desktop app — just a scratchpad)*;
-   - `OWNER_TG_ID` — **digits only** (not `@username` — get yours in a second from [@userinfobot](https://t.me/userinfobot)) — can also be entered directly in Cloudflare.
+   - `OWNER_PHONE` — your phone with country code (e.g., `+15551234567`) — enter it directly on the Cloudflare page;
+   - `OWNER_TG_ID` — **digits only** (not `@username` — get yours in a second from [@userinfobot](https://t.me/userinfobot)) — enter it directly on the Cloudflare page too.
    - All internal secrets, both **D1 database** schemas (`DB` and `THUMBS_DB`), and the Telegram login bot webhook are created and configured **automatically**.
 3. **First, open your bot DM in Telegram and tap `Start`** — without this, Telegram blocks the bot from sending you login approval buttons.
-   - Then open your new `*.workers.dev` site → sign in with your phone number and confirm in your Telegram bot → on a **computer**, click the **Phone** button in the site's top bar *(on a **smartphone**: **`⋯` menu → Phone / Connection Code**, where **Sign out** also lives)* → copy the site URL and **Connection Code** back into the desktop app → click **Send to Site**.
-   - A **live progress bar** tracks syncing of **only metadata and compressed `400px` previews** (originals are already in Telegram!).
+   - Then open your new `*.workers.dev` site → sign in with your phone number and confirm in your Telegram bot → right on the empty welcome screen click **Connect Computer (Connection Code)** *(or click **Phone** in the site's top bar; on a smartphone: **`⋯` menu → Phone / Connection Code**, where **Sign out** also lives)* → copy the site URL and **Connection Code** back into the desktop app → click **Send to Site**.
+   - A **live progress bar** tracks syncing of **only metadata and compressed `400px` previews** (originals are already in Telegram!), and a scannable **QR code** for your new site appears right there so you can open it on your phone in 1 second.
    - On your phone, tap **Share → Add to Home Screen** for a full-screen app experience.
    - Tapping a photo instantly displays the preview and smoothly loads the **crisp full original from Telegram** on top (for files up to 20 MB).
 
