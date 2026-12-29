@@ -220,6 +220,9 @@ Open your gallery from your phone anywhere — even when your computer is turned
 - Original photos and videos are **never stored on Cloudflare** — only metadata and `400px` previews.
 - Every page and preview requires login (phone number + tap confirmation in your bot).
 
+> [!WARNING]
+> **Do not upload sensitive data here** — seed phrases, passport/ID photos, or bank card details. Even with strong protection in place, never store these in the cloud or on websites.
+
 <details>
 <summary><b>🔐 Security, sessions, changing your phone, and removing the site</b></summary>
 <br />
