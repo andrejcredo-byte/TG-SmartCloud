@@ -923,6 +923,7 @@ def list_items(
     album_id: Optional[int] = None,
     search: Optional[str] = None,
     hide_live_companions: bool = True,
+    sort: str = "desc",
     limit: int = 240,
     offset: int = 0,
 ) -> Tuple[List[Dict[str, Any]], int]:
@@ -979,6 +980,7 @@ def list_items(
             search_or.append("i.is_screenshot = 1")
         clauses.append("(" + " OR ".join(search_or) + ")")
 
+    order_sql = "ORDER BY i.taken_at ASC, i.msg_id ASC" if str(sort).lower() == "asc" else "ORDER BY i.taken_at DESC, i.msg_id DESC"
     where_sql = f"WHERE {' AND '.join(clauses)}"
     count_q = f"SELECT COUNT(*) AS cnt FROM items i {joins} {where_sql}"
     query = f"""
@@ -986,7 +988,7 @@ def list_items(
         FROM items i
         {joins}
         {where_sql}
-        ORDER BY i.taken_at DESC, i.msg_id DESC
+        {order_sql}
         LIMIT ? OFFSET ?
     """
 

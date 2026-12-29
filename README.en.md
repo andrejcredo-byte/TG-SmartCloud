@@ -139,9 +139,8 @@ The **Upload** window adapts automatically to your device:
    - *Closed the browser tab or stopped mid-upload?* No problem: uploads run inside the TG SmartCloud app window (`Start-Mac.command` / `Start-Windows.bat`). If you stop partway through, running the upload again later automatically skips already-uploaded files.
    - **Strictly read-only:** the app **never deletes, moves, or renames** any file in your folder (including Apple `.AAE` sidecars) — your originals remain untouched.
    - **Large videos (>50 MB):** they are **never copied** (**0 extra bytes** on your computer's drive, even from external hard drives!) — the app queues them and lets you paste them into Telegram in batches of up to 50 with one click.
-2. **Secondary method — `inbox/` folder (optional, safe to skip):**
-   - While empty (`0`), it stays collapsed into a single compact row and expands automatically if files are placed inside.
-   - Handy as a drop queue (e.g. when importing from iPhone). After upload, files up to 50 MB move to `uploaded/`, and files >50 MB move to `heavy_files/` (nothing is ever deleted automatically).
+2. **Individual files — "Choose files…":**
+   - Convenient for quickly uploading a handful of selected photos or videos without picking an entire folder. Works in the same strict read-only mode: originals stay where they are, and videos `>50 MB` automatically enter the shared large-files queue.
 3. **"Large files (over 50 MB)" card:**
    - Completely **hidden while count is `0`**. As soon as a video >50 MB is encountered, it appears automatically.
 
@@ -181,9 +180,8 @@ The **Upload** window adapts automatically to your device:
 | `data/tg_cloud.db` | Local catalog database (dates, tags, albums, GPS, favorites) | ~1 MB per 1,300 photos |
 | `data/config.json` | **Your secret bot token** and settings *(never share this file!)* | < 1 KB |
 | `data/old_databases/` | Automatic backups of your previous DB when switching groups or restoring | Created only on group switch or restore |
-| `inbox/` | Optional upload drop-folder (if not using Choose folder) | Emptied into `uploaded/` as files finish |
-| `uploaded/` | Originals uploaded via `inbox/` (`YYYY-MM/`; Apple `.AAE` → `uploaded/_aae/`). Files uploaded from a chosen PC folder are never touched or copied here | Safe to delete once verified in Telegram |
-| `heavy_files/` | Large files `> 50 MB` uploaded from `inbox/` or your phone *(videos from chosen folders and external drives are never copied here — **0 extra bytes**)* | Cleared after sorting below |
+
+> **Zero extra copies on disk:** when choosing folders or files on your computer, the app runs in strict **read-only** mode and does not create extra duplicate folders (`inbox/`, `uploaded/`, `heavy_files/`). Your originals stay untouched in place, and only the `data/` directory is created next to the launcher scripts.
 
 > **Quality note:** the viewer displays fast local **`1024px`** previews while Telegram stores **100% uncompressed originals** — the **Original** button always downloads the full original from Telegram.
 
@@ -267,7 +265,7 @@ Click **Switch group / bot** in the sidebar footer. When connecting a new group,
 - **I see 10–30 second pauses (`FloodWait`) during large uploads — is that normal?**  
   Yes, that is Telegram's standard rate limit. The bot automatically waits the exact requested time and resumes without losing any files.
 - **What are `.AAE` files next to iPhone photos?**  
-  Apple Photos edit sidecar files. When uploading from a **chosen computer folder**, they are simply skipped and left untouched (strict read-only); when using `inbox/`, they are neatly moved to `uploaded/_aae/` without deletion.
+  Apple Photos edit sidecar files. When uploading from a **chosen computer folder or selected files**, they are simply skipped and left untouched (strict read-only).
 - **Why do WhatsApp / Telegram images or old scans sometimes have the wrong date?**  
   Messengers and scanners strip embedded shooting dates (EXIF), so the app tries to recover the date from the filename (`IMG-20240512-...`, `15.07.2012.jpg`, Android/VK Unix timestamps) or a year in the folder name (`2014 Turkey`), falling back to the earliest file timestamp on disk.
 - **How do I export my entire archive back to my computer years later?**  
@@ -293,7 +291,7 @@ Want to open your gallery from your phone **anywhere** — like a personal iClou
 > **Short route for Mac/Windows + Cloudflare (what you can skip):**
 > 1. Launch the desktop app (`Start-Mac.command` / `Start-Windows.bat`) and connect your Telegram bot.
 > 2. Test with 5–10 photos → upload your full archive *(and sort any `>50 MB` videos now, before Cloudflare)*.
-> 3. You can **skip** the **`inbox/`** folder and the **`Wi-Fi IP`** tab — they are not needed for Cloudflare.
+> 3. The desktop app binds strictly to `127.0.0.1` (no firewall prompts, never exposed on public networks). Phone access uses your private **Cloudflare** site.
 > 4. Follow the 3 steps below (open the `Cloudflare` tab in the desktop app first — don't click the button below until your bot is connected locally).
 
 ### Setup in 3 Click-Only Steps (No Terminal)

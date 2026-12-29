@@ -851,9 +851,6 @@ class TGBotManager:
             cfg_updates["last_update_id"] = latest_update_id
         elif latest_update_id and not cfg.get("last_update_id"):
             cfg_updates["last_update_id"] = latest_update_id
-        if not (cfg.get("lan_access_token") or "").strip():
-            from .config import get_lan_access_token
-            cfg_updates["lan_access_token"] = get_lan_access_token(persist=False)
         update_config(cfg_updates)
 
         db.set_db_meta("bot_id", str(bot_id))

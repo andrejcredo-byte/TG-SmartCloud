@@ -1732,8 +1732,9 @@ export async function onRequest(context) {
       const search = (url.searchParams.get("search") || "").trim();
       const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get("limit") || 240)));
       const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
-      const beforeTakenAt = url.searchParams.get("before_taken_at");
-      const beforeMsgIdRaw = url.searchParams.get("before_msg_id");
+      const sortOrder = (url.searchParams.get("sort") || "desc").toLowerCase() === "asc" ? "asc" : "desc";
+      const beforeTakenAt = url.searchParams.get("before_taken_at") || url.searchParams.get("cursor_taken_at");
+      const beforeMsgIdRaw = url.searchParams.get("before_msg_id") ?? url.searchParams.get("cursor_msg_id");
       const beforeMsgId = beforeMsgIdRaw !== null && beforeMsgIdRaw !== "" ? Number(beforeMsgIdRaw) : NaN;
       const useCursor = Boolean(beforeTakenAt && Number.isFinite(beforeMsgId));
 
@@ -1847,12 +1848,15 @@ export async function onRequest(context) {
       const pageClauses = [...clauses];
       const pageParams = [...params];
       if (useCursor) {
-        pageClauses.push("(i.taken_at, i.msg_id) < (?, ?)");
+        pageClauses.push(sortOrder === "asc" ? "(i.taken_at, i.msg_id) > (?, ?)" : "(i.taken_at, i.msg_id) < (?, ?)");
         pageParams.push(beforeTakenAt, beforeMsgId);
       }
       const pageWhereSql = pageClauses.length ? `WHERE ${pageClauses.join(" AND ")}` : "";
       const limitSql = useCursor ? "LIMIT ?" : "LIMIT ? OFFSET ?";
       const limitParams = useCursor ? [limit + 1] : [limit + 1, offset];
+      const orderSql = sortOrder === "asc"
+        ? "ORDER BY i.taken_at ASC, i.msg_id ASC"
+        : "ORDER BY i.taken_at DESC, i.msg_id DESC";
 
       const { results } = await env.DB
         .prepare(
@@ -1860,7 +1864,7 @@ export async function onRequest(context) {
            FROM items i
            ${joins}
            ${pageWhereSql}
-           ORDER BY i.taken_at DESC, i.msg_id DESC
+           ${orderSql}
            ${limitSql}`
         )
         .bind(...pageParams, ...limitParams)

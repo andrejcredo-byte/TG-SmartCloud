@@ -322,8 +322,6 @@ class ChaosE2ETestBase(unittest.TestCase):
             "bot_client.VIDEO_CACHE_DIR": bot_client.VIDEO_CACHE_DIR,
             "bot_client.OLD_DB_DIR": bot_client.OLD_DB_DIR,
             "bot_client.LOG_PATH": bot_client.LOG_PATH,
-            "server.INBOX_DIR": server.INBOX_DIR,
-            "server.UPLOADED_DIR": server.UPLOADED_DIR,
             "server.HEAVY_DIR": server.HEAVY_DIR,
             "server.THUMBS_DIR": server.THUMBS_DIR,
             "server.VIDEO_CACHE_DIR": server.VIDEO_CACHE_DIR,
@@ -368,8 +366,6 @@ class ChaosE2ETestBase(unittest.TestCase):
         bot_client.OLD_DB_DIR = old_db
         bot_client.LOG_PATH = data_dir / "upload.log"
 
-        server.INBOX_DIR = inbox
-        server.UPLOADED_DIR = uploaded
         server.HEAVY_DIR = heavy
         server.THUMBS_DIR = thumbs
         server.VIDEO_CACHE_DIR = vcache
@@ -426,8 +422,6 @@ class ChaosE2ETestBase(unittest.TestCase):
         bot_client.VIDEO_CACHE_DIR = self.orig["bot_client.VIDEO_CACHE_DIR"]
         bot_client.OLD_DB_DIR = self.orig["bot_client.OLD_DB_DIR"]
         bot_client.LOG_PATH = self.orig["bot_client.LOG_PATH"]
-        server.INBOX_DIR = self.orig["server.INBOX_DIR"]
-        server.UPLOADED_DIR = self.orig["server.UPLOADED_DIR"]
         server.HEAVY_DIR = self.orig["server.HEAVY_DIR"]
         server.THUMBS_DIR = self.orig["server.THUMBS_DIR"]
         server.VIDEO_CACHE_DIR = self.orig["server.VIDEO_CACHE_DIR"]

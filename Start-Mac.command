@@ -210,7 +210,7 @@ NEED_INSTALL=0
 
 if [ ! -f "$STAMP_FILE" ] || [ "$(cat "$STAMP_FILE" 2>/dev/null || true)" != "$REQ_HASH" ]; then
   NEED_INSTALL=1
-elif ! "$VENV_PY" -c "import fastapi, uvicorn, httpx, socksio, certifi, PIL, qrcode, imageio_ffmpeg" >/dev/null 2>&1; then
+elif ! "$VENV_PY" -c "import fastapi, uvicorn, httpx, socksio, certifi, PIL, imageio_ffmpeg" >/dev/null 2>&1; then
   NEED_INSTALL=1
 fi
 
@@ -225,23 +225,9 @@ if [ "$NEED_INSTALL" -eq 1 ]; then
   echo ""
 fi
 
-# 6. Detect real Wi-Fi LAN IP (filtering VPN / 169.254.x.x APIPA)
-LAN_IP="$("$VENV_PY" -c 'from backend.config import get_local_ip; print(get_local_ip())' 2>/dev/null || true)"
-if [ -z "$LAN_IP" ]; then
-  for iface in en0 en1 en2 en3 en4 en5 en6; do
-    CAND_IP="$(ipconfig getifaddr "$iface" 2>/dev/null || true)"
-    case "$CAND_IP" in
-      ""|127.*|169.254.*|198.18.*|198.19.*) continue ;;
-      *) LAN_IP="$CAND_IP"; break ;;
-    esac
-  done
-fi
-[ -n "$LAN_IP" ] || LAN_IP="127.0.0.1"
-
-echo "This computer:         http://localhost:${PORT}"
-echo "Phone (Wi-Fi):         http://${LAN_IP}:${PORT}"
+echo "This computer:         http://127.0.0.1:${PORT}"
 echo ""
-echo "Tip: in the gallery, click \"Upload\" -> \"Choose folder\" (originals stay untouched)."
+echo "Tip: in the gallery, click \"Upload\" -> \"Choose folder\" or \"Choose files\" (originals stay untouched)."
 echo ""
 echo "============================================================"
 echo "  IMPORTANT: Keep this window open while using the gallery"
@@ -253,11 +239,11 @@ echo ""
 (
   for _ in $(seq 1 40); do
     if curl --noproxy "*" -sf --max-time 1 "http://127.0.0.1:${PORT}/api/ping" >/dev/null 2>&1; then
-      open "http://localhost:${PORT}"
+      open "http://127.0.0.1:${PORT}"
       break
     fi
     sleep 0.3
   done
 ) &
 
-caffeinate -i "$VENV_PY" -m uvicorn backend.server:app --host 0.0.0.0 --port "$PORT"
+caffeinate -i "$VENV_PY" -m uvicorn backend.server:app --host 127.0.0.1 --port "$PORT"

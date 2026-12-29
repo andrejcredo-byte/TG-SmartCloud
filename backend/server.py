@@ -27,9 +27,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlparse
 
-import qrcode
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -49,30 +48,19 @@ from .bot_client import (
     redact_token,
 )
 from .config import (
-    INBOX_DIR,
     HEAVY_DIR,
-    LAN_COOKIE_NAME,
     OLD_DB_DIR,
     SUPPORTED_EXTS,
     THUMBS_DIR,
     TMP_UPLOADS_DIR,
-    UPLOADED_DIR,
     VIDEO_CACHE_DIR,
     WEB_DIR,
-    build_lan_qr_url,
-    compute_lan_cookie_value,
     ensure_directories,
     format_telegram_link,
     format_telegram_topic_link,
     get_install_location_warning,
-    get_lan_access_token,
-    get_local_ip,
-    get_local_ips,
     load_config,
-    regenerate_lan_access_token,
     update_config,
-    verify_lan_cookie,
-    verify_lan_token,
 )
 
 _watcher_task: Optional[asyncio.Task] = None
@@ -342,18 +330,24 @@ def _is_trusted_host(host_header: str, client_host: str = "") -> bool:
     return False
 
 
+def _is_loopback_client(request: Request) -> bool:
+    host = (request.client.host if request.client else "") or ""
+    if host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+        return False
+    return _is_loopback_host_header(request.headers.get("host") or "", host)
+
+
 @app.middleware("http")
 async def csrf_origin_guard(request: Request, call_next):
-    """Sets per-request language, blocks DNS rebinding via Host whitelist, and blocks cross-site state changes."""
+    """Sets per-request language, restricts access strictly to loopback, and blocks cross-site state changes."""
     lang_token = set_request_lang(request.headers.get("x-lang"))
     try:
-        client_host = (request.client.host if request.client else "") or ""
-        req_host = (request.headers.get("host") or "").strip()
-        if not _is_trusted_host(req_host, client_host):
+        if not _is_loopback_client(request):
             return JSONResponse(
                 status_code=403,
                 content={"detail": bt("csrf_bad_host")},
             )
+        req_host = (request.headers.get("host") or "").strip()
 
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             sec_fetch = (request.headers.get("sec-fetch-site") or "").strip().lower()
@@ -393,17 +387,6 @@ async def csrf_origin_guard(request: Request, call_next):
                             content={"detail": bt("csrf_origin")},
                         )
 
-        req_path = request.url.path or "/"
-        if (
-            req_path.startswith("/api/")
-            and req_path not in ("/api/ping", "/api/status")
-            and not _is_local_only_api_path(req_path)
-            and not _has_lan_access(request)
-        ):
-            return JSONResponse(
-                status_code=401,
-                content={"detail": bt("lan_qr_required"), "lan_locked": True},
-            )
         return await call_next(request)
     finally:
         reset_request_lang(lang_token)
@@ -412,13 +395,12 @@ async def csrf_origin_guard(request: Request, call_next):
 _LOCAL_ONLY_EXACT_PATHS = {
     "/api/auth/bot-connect",
     "/api/auth/logout",
-    "/api/open-folder",
     "/api/pick-folder",
+    "/api/pick-files",
     "/api/backup/restore",
     "/api/trash/purge",
-    "/api/inbox/upload",
     "/api/folder/upload",
-    "/api/lan/regenerate-key",
+    "/api/files/upload",
 }
 _LOCAL_ONLY_PREFIXES = (
     "/api/heavy/",
@@ -433,17 +415,7 @@ def _is_local_only_api_path(path: str) -> bool:
 
 
 def _is_local_request(request: Request) -> bool:
-    host = (request.client.host if request.client else "") or ""
-    if host not in ("127.0.0.1", "::1", "localhost", "testclient"):
-        return False
-    return _is_loopback_host_header(request.headers.get("host") or "", host)
-
-
-def _has_lan_access(request: Request) -> bool:
-    if _is_local_request(request):
-        return True
-    cookie_val = request.cookies.get(LAN_COOKIE_NAME) or ""
-    return verify_lan_cookie(cookie_val)
+    return _is_loopback_client(request)
 
 
 def _require_local_request(request: Request, action_key: str = "action_default") -> None:
@@ -482,13 +454,13 @@ class AlbumCreatePayload(BaseModel):
     name: str
 
 
-class OpenFolderPayload(BaseModel):
-    folder: str  # "inbox" | "heavy_files"
-
-
 class FolderUploadPayload(BaseModel):
     folder_path: str
     preserve_folders: bool = False
+
+
+class FilesUploadPayload(BaseModel):
+    paths: List[str]
 
 
 class LanguagePayload(BaseModel):
@@ -508,67 +480,42 @@ async def api_ping() -> Dict[str, Any]:
 @app.get("/api/status")
 async def api_status(request: Request) -> Dict[str, Any]:
     is_local = _is_local_request(request)
-    has_lan = _has_lan_access(request)
-    if not has_lan:
-        cfg = load_config()
-        return {
-            "app_name": "TG SmartCloud",
-            "language": cfg.get("language") or "",
-            "lan_locked": True,
-            "auth": {"authorized": False},
-            "platform": sys.platform,
-            "is_local_client": False,
-            "inbox_path": "",
-            "uploaded_path": "",
-            "heavy_files_path": "",
-            "lan_url": "",
-            "lan_ips": [],
-            "port": int(cfg.get("port", 8765)),
-            "install_warning": None,
-        }
-
     auth = await bot_manager.get_auth_status()
     cfg = load_config()
-    lan_ips, inbox_files, heavy_summary, cache_stats, stats, backup_tg_url = await asyncio.gather(
-        asyncio.to_thread(get_local_ips),
-        asyncio.to_thread(bot_manager.scan_inbox_files, False),
+    heavy_summary, cache_stats, stats, backup_tg_url = await asyncio.gather(
         asyncio.to_thread(bot_manager.get_heavy_queue_summary),
         asyncio.to_thread(_get_cache_stats_sync),
         asyncio.to_thread(db.get_stats),
         asyncio.to_thread(bot_manager.get_backup_telegram_url),
     )
-    ip = lan_ips[0] if lan_ips else "127.0.0.1"
     port = int(cfg.get("port", 8765))
-    lan_tok = get_lan_access_token(persist=False)
 
     heavy_info = dict(bot_manager.heavy_state)
     heavy_info["topic_title"] = bot_manager.get_active_heavy_topic_title()
     heavy_info.update(heavy_summary)
 
+    cloud_url = str(cfg.get("cloud_url") or "").strip()
+    cloud_configured = bool(cloud_url and str(cfg.get("cloud_sync_token") or "").strip())
+
     return {
         "app_name": "TG SmartCloud",
         "language": cfg.get("language") or "",
-        "lan_locked": False,
         "auth": auth,
         "platform": sys.platform,
         "is_local_client": is_local,
         "stats": stats,
         "upload": bot_manager.upload_state,
         "heavy": heavy_info,
-        "inbox_count": len(inbox_files),
         "heavy_files_count": int(heavy_summary["total_count"]),
         "heavy_dir_count": int(heavy_summary["heavy_dir_count"]),
         "heavy_external_count": int(heavy_summary["external_count"]),
-        "inbox_path": str(INBOX_DIR) if is_local else "",
-        "uploaded_path": str(UPLOADED_DIR) if is_local else "",
-        "heavy_files_path": str(HEAVY_DIR) if is_local else "",
-        "lan_url": build_lan_qr_url(f"http://{ip}:{port}", lan_tok),
-        "lan_ips": [build_lan_qr_url(f"http://{cand}:{port}", lan_tok) for cand in lan_ips],
         "port": port,
         "install_warning": get_install_location_warning() if is_local else None,
         "cache_stats": cache_stats,
         "last_backup_ts": cfg.get("last_backup_ts"),
         "backup_telegram_url": backup_tg_url,
+        "cloud_url": cloud_url,
+        "cloud_configured": cloud_configured,
     }
 
 
@@ -619,30 +566,143 @@ async def api_set_language(payload: LanguagePayload) -> Dict[str, Any]:
     return {"ok": True, "language": lang, "heavy_topic_title": active_heavy_title}
 
 
-@app.post("/api/open-folder")
-async def api_open_folder(payload: OpenFolderPayload, request: Request) -> Dict[str, Any]:
-    _require_local_request(request, "action_open_folder")
-    ensure_directories()
-    if payload.folder == "inbox":
-        target = INBOX_DIR
-    elif payload.folder == "heavy_files":
-        target = HEAVY_DIR
-    else:
-        raise HTTPException(status_code=400, detail=bt("err_unknown_folder"))
-
-    try:
-        if sys.platform == "darwin":
-            subprocess.Popen(["open", str(target)])
-        elif sys.platform == "win32":
-            os.startfile(str(target))  # type: ignore[attr-defined]
-        else:
-            subprocess.Popen(["xdg-open", str(target)])
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=bt("err_open_folder", err=e))
-    return {"ok": True, "path": str(target)}
-
-
 _SUBPROC_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+
+
+def _pick_files_native() -> List[str]:
+    """Opens a native OS multi-file picker dialog and returns selected file paths (empty if cancelled)."""
+    prompt_text = bt("pick_files_prompt").replace("\\", "").replace('"', "").replace("'", "")
+    if sys.platform == "darwin":
+        script = (
+            'try\n'
+            f'  set chosen to choose file with prompt "{prompt_text}" with multiple selections allowed\n'
+            '  set out to ""\n'
+            '  repeat with f in chosen\n'
+            '    set out to out & (POSIX path of f) & linefeed\n'
+            '  end repeat\n'
+            '  return out\n'
+            'on error number -128\n'
+            '  return ""\n'
+            'end try'
+        )
+        proc = subprocess.run(
+            ["osascript", "-e", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or "").strip()
+            if "-128" in err or "canceled" in err.lower() or "cancelled" in err.lower():
+                return []
+            raise RuntimeError(err or bt("err_pick_finder"))
+        return [line.strip() for line in (proc.stdout or "").splitlines() if line.strip()]
+
+    if sys.platform == "win32":
+        win_exts = ";".join(f"*{ext}" for ext in sorted(SUPPORTED_EXTS))
+        ps_script = (
+            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$owner = New-Object System.Windows.Forms.Form; "
+            "$owner.TopMost = $true; $owner.StartPosition = 'CenterScreen'; "
+            "$owner.ShowInTaskbar = $false; $owner.Opacity = 0; $owner.Show(); $owner.Activate(); "
+            "$dlg = New-Object System.Windows.Forms.OpenFileDialog; "
+            f"$dlg.Title = '{prompt_text}'; "
+            "$dlg.Multiselect = $true; "
+            f"$dlg.Filter = 'Photos & Videos|{win_exts}|All files|*.*'; "
+            "$res = $dlg.ShowDialog($owner); "
+            "$owner.Close(); $owner.Dispose(); "
+            "if ($res -eq [System.Windows.Forms.DialogResult]::OK) { foreach ($f in $dlg.FileNames) { [Console]::WriteLine($f) } }"
+        )
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=_SUBPROC_FLAGS,
+            timeout=300,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or "").strip()
+            raise RuntimeError(err or bt("err_pick_explorer"))
+        return [line.strip() for line in (proc.stdout or "").splitlines() if line.strip()]
+
+    # Linux fallback (zenity or kdialog)
+    for cmd in (
+        ["zenity", "--file-selection", "--multiple", "--separator=\n", f"--title={prompt_text}"],
+        ["kdialog", "--getopenfilename", "--multiple", "--separate-output", str(Path.home())],
+    ):
+        if shutil.which(cmd[0]):
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+            if proc.returncode != 0:
+                return []
+            return [line.strip() for line in (proc.stdout or "").splitlines() if line.strip()]
+    raise RuntimeError(bt("err_pick_unsupported"))
+
+
+def _scan_picked_files_summary(raw_paths: List[str]) -> Dict[str, Any]:
+    supported: List[Path] = []
+    heavy_files: List[Dict[str, Any]] = []
+    unsupported_exts_map: Dict[str, int] = {}
+    unsupported_count = 0
+    total_bytes = 0
+    seen: set[str] = set()
+    for raw in raw_paths:
+        try:
+            p = Path(raw).expanduser().resolve()
+        except Exception:
+            continue
+        key = str(p)
+        if key in seen or not p.exists() or not p.is_file():
+            continue
+        seen.add(key)
+        ext = p.suffix.lower()
+        if ext in (".aae",):
+            continue
+        if ext not in SUPPORTED_EXTS:
+            unsupported_count += 1
+            label = ext or "(no ext)"
+            unsupported_exts_map[label] = unsupported_exts_map.get(label, 0) + 1
+            continue
+        try:
+            sz = p.stat().st_size
+        except OSError:
+            continue
+        supported.append(p)
+        total_bytes += sz
+        if sz > MAX_BOT_UPLOAD_BYTES:
+            heavy_files.append({"name": p.name, "size": sz, "path": key})
+    top_exts = [k for k, _ in sorted(unsupported_exts_map.items(), key=lambda kv: (-kv[1], kv[0]))[:6]]
+    return {
+        "ok": True,
+        "cancelled": False,
+        "mode": "files",
+        "paths": [str(p) for p in supported],
+        "count": len(supported),
+        "total_bytes": total_bytes,
+        "heavy_count": len(heavy_files),
+        "heavy_files": heavy_files[:200],
+        "unsupported_count": unsupported_count,
+        "unsupported_exts": top_exts,
+    }
+
+
+@app.post("/api/pick-files")
+async def api_pick_files(request: Request) -> Dict[str, Any]:
+    _require_local_request(request, "action_pick_files")
+    try:
+        picked = await asyncio.to_thread(_pick_files_native)
+    except subprocess.TimeoutExpired:
+        return {"ok": True, "cancelled": True}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=bt("err_pick_folder", err=redact_token(str(e))))
+
+    if not picked:
+        return {"ok": True, "cancelled": True}
+    return await asyncio.to_thread(_scan_picked_files_summary, picked)
 
 
 def _pick_folder_native() -> Optional[str]:
@@ -1295,6 +1355,7 @@ async def api_items(
     year: Optional[int] = Query(default=None),
     view: str = Query(default="all"),
     search: Optional[str] = Query(default=None),
+    sort: str = Query(default="desc"),
     limit: int = Query(default=240, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),
 ) -> Dict[str, Any]:
@@ -1311,6 +1372,7 @@ async def api_items(
     elif view == "videos":
         media_type = "video"
 
+    sort_order = "asc" if str(sort).lower() == "asc" else "desc"
     items, total = db.list_items(
         topic_id=topic_id,
         album_id=album_id,
@@ -1319,6 +1381,7 @@ async def api_items(
         only_favorites=only_favorites,
         media_type=media_type,
         search=search,
+        sort=sort_order,
         limit=limit,
         offset=offset,
     )
@@ -1883,13 +1946,47 @@ async def api_batch_zip_job_download(job_id: str) -> FileResponse:
     return FileResponse(zp, media_type="application/zip", headers=headers)
 
 
-@app.post("/api/inbox/upload")
-async def api_upload_inbox(request: Request, background_tasks: BackgroundTasks, tags: str = Form(default="")) -> Dict[str, Any]:
-    _require_local_request(request, "action_default")
+@app.post("/api/files/upload")
+async def api_upload_files(
+    payload: FilesUploadPayload,
+    background_tasks: BackgroundTasks,
+    request: Request,
+) -> Dict[str, Any]:
+    _require_local_request(request, "action_files_upload")
     if bot_manager.upload_state["running"]:
         return {"ok": True, "already_running": True, "upload": bot_manager.upload_state}
-    background_tasks.add_task(bot_manager.process_inbox_background, tags)
-    return {"ok": True, "started": True}
+    valid_files: List[Path] = []
+    seen: set[str] = set()
+    for raw in payload.paths or []:
+        if not raw or not str(raw).strip():
+            continue
+        try:
+            p = Path(str(raw).strip()).expanduser().resolve()
+        except Exception:
+            continue
+        key = str(p)
+        if key in seen or not p.exists() or not p.is_file():
+            continue
+        if p.suffix.lower() not in SUPPORTED_EXTS:
+            continue
+        seen.add(key)
+        valid_files.append(p)
+    if not valid_files:
+        raise HTTPException(status_code=400, detail=bt("err_folder_empty"))
+    root_dir = valid_files[0].parent
+    background_tasks.add_task(
+        bot_manager.process_folder_background,
+        root_dir,
+        "",
+        False,
+        valid_files,
+    )
+    return {
+        "ok": True,
+        "started": True,
+        "count": len(valid_files),
+        "mode": "files",
+    }
 
 
 @app.post("/api/folder/upload")
@@ -2103,47 +2200,6 @@ async def api_sync() -> Dict[str, Any]:
     }
 
 
-@app.get("/api/qr")
-async def api_qr(
-    ip: Optional[str] = Query(default=None),
-) -> Response:
-    cfg = load_config()
-    port = int(cfg.get("port", 8765))
-    lan_ips = get_local_ips()
-    lan_tok = get_lan_access_token(persist=True)
-
-    if ip and ip in lan_ips:
-        base_url = f"http://{ip}:{port}"
-    else:
-        primary_ip = lan_ips[0] if lan_ips else get_local_ip()
-        base_url = f"http://{primary_ip}:{port}"
-
-    url = build_lan_qr_url(base_url, lan_tok)
-    img = qrcode.make(url)
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return Response(
-        content=buf.getvalue(),
-        media_type="image/png",
-        headers={"Cache-Control": "private, no-store"},
-    )
-
-
-@app.post("/api/lan/regenerate-key")
-async def api_lan_regenerate_key(request: Request) -> Dict[str, Any]:
-    _require_local_request(request, "action_regen_qr")
-    cfg = load_config()
-    port = int(cfg.get("port", 8765))
-    lan_ips = await asyncio.to_thread(get_local_ips)
-    new_tok = await asyncio.to_thread(regenerate_lan_access_token)
-    ip = lan_ips[0] if lan_ips else "127.0.0.1"
-    return {
-        "ok": True,
-        "lan_url": build_lan_qr_url(f"http://{ip}:{port}", new_tok),
-        "lan_ips": [build_lan_qr_url(f"http://{cand}:{port}", new_tok) for cand in lan_ips],
-    }
-
-
 # Public GitHub URL of the TG SmartCloud repository (cloud/ subdirectory is used by the Deploy to Cloudflare button).
 # Update this constant after publishing public_release/ to a public GitHub repository.
 PUBLIC_GITHUB_CLOUD_URL = "https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud"
@@ -2293,18 +2349,7 @@ async def serve_favicon_32() -> FileResponse:
 
 
 @app.get("/manifest.json")
-async def serve_manifest(request: Request) -> Response:
-    if not _is_local_request(request) and _has_lan_access(request):
-        try:
-            data = json.loads((WEB_DIR / "manifest.json").read_text(encoding="utf-8"))
-            data["start_url"] = f"/?k={get_lan_access_token(persist=False)}"
-            return JSONResponse(
-                content=data,
-                media_type="application/manifest+json",
-                headers={"Cache-Control": "private, no-store"},
-            )
-        except Exception:
-            pass
+async def serve_manifest() -> FileResponse:
     return FileResponse(WEB_DIR / "manifest.json", media_type="application/manifest+json")
 
 
@@ -2320,21 +2365,5 @@ async def serve_favicon() -> FileResponse:
 
 
 @app.get("/")
-async def serve_index(request: Request) -> Response:
-    qr_key = (request.query_params.get("k") or "").strip()
-    if qr_key:
-        resp = RedirectResponse(url="/", status_code=302, headers={"Cache-Control": "no-store"})
-        if verify_lan_token(qr_key):
-            tok = get_lan_access_token(persist=True)
-            resp.set_cookie(
-                key=LAN_COOKIE_NAME,
-                value=compute_lan_cookie_value(tok),
-                max_age=365 * 86400,
-                path="/",
-                httponly=True,
-                samesite="lax",
-            )
-        else:
-            resp.delete_cookie(key=LAN_COOKIE_NAME, path="/")
-        return resp
+async def serve_index() -> FileResponse:
     return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})

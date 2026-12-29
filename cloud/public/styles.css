@@ -3168,3 +3168,143 @@ details.inbox-details[open] > summary::after { transform: rotate(180deg); }
   margin: 0 auto 8px;
   display: block;
 }
+
+/* Batch update: Desktop horizontal scroll arrows & drag, Sort button, Smart-collapsed Cloudflare setup */
+.hscroll-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.hscroll-wrap > .years-bar,
+.hscroll-wrap > .memories-row {
+  flex: 1;
+  min-width: 0;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hscroll-wrap > .years-bar.is-dragging,
+.hscroll-wrap > .memories-row.is-dragging {
+  cursor: grabbing;
+  scroll-behavior: auto;
+}
+.hscroll-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(24, 24, 30, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 17px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  transition: opacity 0.18s ease, background 0.15s ease, transform 0.15s ease;
+  padding: 0;
+}
+.hscroll-arrow:hover {
+  background: rgba(48, 48, 58, 0.95);
+}
+.hscroll-arrow.prev { left: 6px; }
+.hscroll-arrow.next { right: 6px; }
+.hscroll-arrow.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+.hscroll-wrap::before,
+.hscroll-wrap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 34px;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.hscroll-wrap::before {
+  left: 0;
+  background: linear-gradient(90deg, rgba(10, 10, 14, 0.88), transparent);
+}
+.hscroll-wrap::after {
+  right: 0;
+  background: linear-gradient(270deg, rgba(10, 10, 14, 0.88), transparent);
+}
+.hscroll-wrap.has-prev::before { opacity: 1; }
+.hscroll-wrap.has-next::after { opacity: 1; }
+@media (max-width: 820px), (hover: none) {
+  .hscroll-arrow,
+  .hscroll-wrap::before,
+  .hscroll-wrap::after {
+    display: none !important;
+  }
+}
+
+.desktop-sort-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.desktop-sort-btn.active {
+  background: rgba(90, 200, 250, 0.18);
+  border-color: rgba(90, 200, 250, 0.45);
+  color: #5ac8fa;
+}
+
+.cf-setup-details {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.cf-setup-details > summary {
+  padding: 10px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cf-setup-details > summary::-webkit-details-marker { display: none; }
+.cf-setup-details > summary::after {
+  content: "▾";
+  font-size: 12px;
+  opacity: 0.75;
+  transition: transform 0.18s ease;
+}
+.cf-setup-details[open] > summary::after {
+  transform: rotate(180deg);
+}
+.cf-setup-body {
+  padding: 0 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cf-connected-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}

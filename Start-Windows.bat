@@ -179,7 +179,7 @@ set "NEED_INSTALL=0"
 if errorlevel 1 set "NEED_INSTALL=1"
 
 if "%NEED_INSTALL%"=="0" (
-    ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, httpx, socksio, certifi, PIL, qrcode, imageio_ffmpeg" >nul 2>&1
+    ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, httpx, socksio, certifi, PIL, imageio_ffmpeg" >nul 2>&1
     if errorlevel 1 set "NEED_INSTALL=1"
 )
 
@@ -201,20 +201,9 @@ if "%NEED_INSTALL%"=="1" (
     echo.
 )
 
-REM 6. Detect real Wi-Fi LAN IP using backend.config (without cmd /c quote-stripping)
-set "LAN_IP=127.0.0.1"
-".venv\Scripts\python.exe" -c "from backend.config import get_local_ip; print(get_local_ip())" > "data\.launcher_ip.tmp" 2>nul
-if exist "data\.launcher_ip.tmp" (
-    for /f "usebackq delims=" %%I in ("data\.launcher_ip.tmp") do set "LAN_IP=%%I"
-    del /q "data\.launcher_ip.tmp" >nul 2>&1
-)
-
 echo This computer:         http://127.0.0.1:%PORT%
-echo Phone ^(Wi-Fi^):         http://%LAN_IP%:%PORT%
 echo.
-echo Tip: in the gallery, click "Upload" -^> "Choose folder" ^(originals stay untouched^).
-echo.
-echo If Windows Firewall asks for access, allow Private networks.
+echo Tip: in the gallery, click "Upload" -^> "Choose folder" or "Choose files" ^(originals stay untouched^).
 echo.
 echo ============================================================
 echo   IMPORTANT: Keep this window open while using the gallery
@@ -225,7 +214,7 @@ echo.
 REM Wait until /api/ping responds before opening browser (avoids ERR_CONNECTION_REFUSED)
 start "" /b ".venv\Scripts\python.exe" -c "import time, urllib.request, webbrowser; op=urllib.request.build_opener(urllib.request.ProxyHandler({})); url='http://127.0.0.1:%PORT%'; exec('for _ in range(50):\n try:\n  op.open(url+\"/api/ping\", timeout=1).read()\n  webbrowser.open(url)\n  break\n except Exception:\n  time.sleep(0.3)')"
 
-".venv\Scripts\python.exe" -m uvicorn backend.server:app --host 0.0.0.0 --port %PORT%
+".venv\Scripts\python.exe" -m uvicorn backend.server:app --host 127.0.0.1 --port %PORT%
 if errorlevel 1 (
     echo.
     echo Server exited with an error.

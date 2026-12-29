@@ -306,58 +306,52 @@ class TestWave1Wave2Contracts(unittest.TestCase):
 
         local = TestClient(server.app, client=("127.0.0.1", 50000))
         stranger = TestClient(server.app, client=("192.168.1.88", 50001))
-        phone = TestClient(server.app, client=("192.168.1.42", 50002))
         lan_hdr = {"Host": "192.168.1.10:8765", "X-Requested-With": "TGSmartCloud"}
 
-        # 1) Localhost gets QR URL with ?k= token without needing any cookie
+        # 1) Localhost works directly without LAN token / Wi-Fi QR
         st_local = local.get("/api/status").json()
-        self.assertFalse(st_local.get("lan_locked"))
-        self.assertIn("/?k=", st_local["lan_url"])
-        lan_key = st_local["lan_url"].split("/?k=", 1)[1]
-        self.assertGreaterEqual(len(lan_key), 12)
+        self.assertNotIn("lan_locked", st_local)
+        self.assertNotIn("lan_url", st_local)
+        self.assertEqual(local.get("/api/items").status_code, 200)
+        self.assertEqual(local.get("/api/qr").status_code, 404)
+        self.assertEqual(local.post("/api/lan/regenerate-key", json={}).status_code, 404)
 
-        # 2) Unauthenticated Wi-Fi stranger sees lan_locked=True on /api/status, no token in /manifest.json, and 401 on gallery/delete/qr
-        st_stranger = stranger.get("/api/status", headers=lan_hdr).json()
-        self.assertTrue(st_stranger.get("lan_locked"))
-        self.assertEqual(st_stranger.get("lan_url"), "")
-        self.assertIsNone(st_stranger.get("stats"))
-        mf_stranger = stranger.get("/manifest.json", headers=lan_hdr).json()
-        self.assertEqual(mf_stranger.get("start_url"), "/")
-
+        # 2) Non-loopback clients are strictly blocked with 403 on ALL endpoints (even if uvicorn bound 0.0.0.0)
         for method, ep, kw in (
+            ("GET", "/", {}),
+            ("GET", "/api/status", {}),
             ("GET", "/api/items", {}),
-            ("GET", "/api/qr", {}),
+            ("GET", "/manifest.json", {}),
             ("DELETE", f"/api/items/{item_id}", {}),
             ("POST", "/api/items/batch-delete", {"json": {"ids": [item_id]}}),
         ):
             r_block = stranger.request(method, ep, headers=lan_hdr, **kw)
-            self.assertEqual(r_block.status_code, 401, f"{method} {ep} must block unauthenticated Wi-Fi client")
-            self.assertTrue(r_block.json().get("lan_locked"))
+            self.assertEqual(r_block.status_code, 403, f"{method} {ep} must block non-loopback client with 403")
 
-        # Localhost-only endpoints still return 403 even to unauthenticated/authenticated LAN phones
-        self.assertEqual(stranger.post("/api/lan/regenerate-key", headers=lan_hdr, json={}).status_code, 403)
+        # 3) Server-side sorting (?sort=desc|asc) works cleanly on local SQLite
+        db.upsert_item({
+            "msg_id": 502,
+            "topic_id": 10,
+            "filename": "newer.jpg",
+            "media_type": "photo",
+            "file_size": 1024,
+            "taken_at": "2025-02-20T12:00:00",
+        })
+        desc_ids = [x["msg_id"] for x in local.get("/api/items?sort=desc").json()["items"]]
+        asc_ids = [x["msg_id"] for x in local.get("/api/items?sort=asc").json()["items"]]
+        self.assertEqual(desc_ids[:2], [502, 501])
+        self.assertEqual(asc_ids[:2], [501, 502])
 
-        # 3) Owner scans QR (/?k=<lan_key>) -> gets HttpOnly tgsc_lan cookie + 302 redirect to clean /
-        r_scan = phone.get(f"/?k={lan_key}", headers={"Host": "192.168.1.10:8765"}, follow_redirects=False)
-        self.assertEqual(r_scan.status_code, 302)
-        self.assertEqual(r_scan.headers.get("location"), "/")
-        self.assertIn(cfg_mod.LAN_COOKIE_NAME, r_scan.cookies)
-
-        # Authorized phone now accesses gallery & gets dynamic start_url in /manifest.json for iOS Add to Home Screen
-        st_phone = phone.get("/api/status", headers=lan_hdr).json()
-        self.assertFalse(st_phone.get("lan_locked"))
-        self.assertEqual(phone.get("/api/items", headers=lan_hdr).status_code, 200)
-        mf_phone = phone.get("/manifest.json", headers=lan_hdr).json()
-        self.assertEqual(mf_phone.get("start_url"), f"/?k={lan_key}")
-        # Still 403 on PC-only key regeneration
-        self.assertEqual(phone.post("/api/lan/regenerate-key", headers=lan_hdr, json={}).status_code, 403)
-
-        # 4) Regenerating QR key on PC immediately revokes old phone cookie
-        regen = local.post("/api/lan/regenerate-key", headers={"X-Requested-With": "TGSmartCloud"}, json={}).json()
-        self.assertTrue(regen["ok"])
-        new_key = regen["lan_url"].split("/?k=", 1)[1]
-        self.assertNotEqual(new_key, lan_key)
-        self.assertEqual(phone.get("/api/items", headers=lan_hdr).status_code, 401)
+        # 4) ensure_directories() no longer creates inbox/, uploaded/, heavy_files/ on clean startup
+        import shutil as _shutil
+        for d in (cfg_mod.INBOX_DIR, cfg_mod.UPLOADED_DIR, cfg_mod.HEAVY_DIR):
+            if d.exists():
+                _shutil.rmtree(d)
+        cfg_mod.ensure_directories()
+        self.assertFalse(cfg_mod.INBOX_DIR.exists())
+        self.assertFalse(cfg_mod.UPLOADED_DIR.exists())
+        self.assertFalse(cfg_mod.HEAVY_DIR.exists())
+        self.assertTrue(cfg_mod.DATA_DIR.exists())
 
         # 5) Restoring a database backup clears stale cloud_sync_* cursors alongside heavy_pending
         db.set_db_meta("cloud_sync_last_item_id", "999")
@@ -742,7 +736,7 @@ assert.equal(wu, 1, "expected lazy trash purge waitUntil to fire on /api/trash")
         self.assertIn("window.location.reload()", auth_js)
         # cloud/public must be synced with web/.
         self.assertEqual(auth_js, pub_auth_js)
-        self.assertIn("/cloud-auth.js?v=3", pub_index)
+        self.assertIn("/cloud-auth.js?v=4", pub_index)
 
     def test_ux_packages_abc_dom_ids_heavy_url_and_qr_matrix_parity(self) -> None:
         import urllib.parse
@@ -778,9 +772,10 @@ assert.equal(wu, 1, "expected lazy trash purge waitUntil to fire on /api/trash")
             "authTgStartHint",
         ):
             self.assertIn(expected_id, defined_ids, f"Missing expected id={expected_id}")
-        for removed_id in ("wifiNoticeBanner", "cfOwnerPhoneVal", "cfOwnerTgIdVal"):
+        for removed_id in ("wifiNoticeBanner", "cfOwnerPhoneVal", "cfOwnerTgIdVal", "pcInboxBox", "qrLocalPane", "authLanLockedPane"):
             self.assertNotIn(removed_id, defined_ids, f"Removed id={removed_id} should not exist")
-        self.assertIn('<details id="pcInboxBox"', html)
+        for added_id in ("desktopSortBtn", "pickFilesBtn", "cfConnectedCard", "cfSetupDetails", "cloudConnectDetails"):
+            self.assertIn(added_id, defined_ids, f"Missing new id={added_id}")
 
         # 2) Bit-exact QR matrix parity against Python qrcode across multiple URLs & masks
         urls = [

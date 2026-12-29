@@ -47,10 +47,15 @@ class TestStressHardening(ChaosE2ETestBase):
             )
             self.assertEqual(r_post.status_code, 403, f"POST with rebinding Host={bad_host} must be blocked")
 
-        # Valid LAN / mDNS / Tailscale hosts are allowed for gallery GETs
-        for ok_host in ("192.168.1.10:8765", "MacBook-Pro.local:8765", "my-pc.tail1234.ts.net:8765", "100.88.1.2:8765"):
+        # Strict loopback-only policy: LAN / mDNS / Tailscale hosts are rejected with 403
+        for blocked_host in ("192.168.1.10:8765", "MacBook-Pro.local:8765", "my-pc.tail1234.ts.net:8765", "100.88.1.2:8765"):
+            r_blk = local_client.get("/api/status", headers={"Host": blocked_host})
+            self.assertEqual(r_blk.status_code, 403, f"GET with non-loopback Host={blocked_host} must be blocked")
+
+        # Loopback hosts work cleanly
+        for ok_host in ("127.0.0.1:8765", "localhost:8765"):
             r_ok = local_client.get("/api/status", headers={"Host": ok_host})
-            self.assertEqual(r_ok.status_code, 200, f"GET with valid Host={ok_host} failed: {r_ok.text}")
+            self.assertEqual(r_ok.status_code, 200, f"GET with loopback Host={ok_host} failed: {r_ok.text}")
 
         # Localhost-only admin endpoint MUST reject non-loopback Host even when client.host is 127.0.0.1
         r_admin_lan_host = local_client.post(
@@ -395,24 +400,18 @@ class TestStressHardening(ChaosE2ETestBase):
         archived_dbs = list(config.OLD_DB_DIR.glob("*.db"))
         self.assertEqual(len(archived_dbs), db.MAX_ARCHIVED_DBS)
 
-        # 9b) Remote phone/Wi-Fi clients never receive local PC filesystem paths or install warnings in /api/status
+        # 9b) Non-loopback clients are strictly blocked with 403, and /api/status no longer exposes inbox/uploaded/heavy paths
         local_client = TestClient(server.app, client=("127.0.0.1", 50000))
         remote_client = TestClient(server.app, client=("192.168.1.55", 50000))
 
         st_local = local_client.get("/api/status").json()
         self.assertTrue(st_local["is_local_client"])
-        self.assertTrue(bool(st_local["inbox_path"]))
-        self.assertTrue(bool(st_local["uploaded_path"]))
-        self.assertTrue(bool(st_local["heavy_files_path"]))
+        self.assertNotIn("inbox_path", st_local)
+        self.assertNotIn("uploaded_path", st_local)
+        self.assertNotIn("heavy_files_path", st_local)
 
         st_remote_resp = remote_client.get("/api/status", headers={"Host": "192.168.1.10:8765"})
-        self.assertEqual(st_remote_resp.status_code, 200, st_remote_resp.text)
-        st_remote = st_remote_resp.json()
-        self.assertFalse(st_remote["is_local_client"])
-        self.assertEqual(st_remote["inbox_path"], "")
-        self.assertEqual(st_remote["uploaded_path"], "")
-        self.assertEqual(st_remote["heavy_files_path"], "")
-        self.assertIsNone(st_remote["install_warning"])
+        self.assertEqual(st_remote_resp.status_code, 403, st_remote_resp.text)
 
         # 9c) Frontend marquee auto-scroll, document-coordinate anchoring, anti-ghost-drag, and Cmd/Ctrl+A audit
         repo_root = Path(__file__).resolve().parent.parent

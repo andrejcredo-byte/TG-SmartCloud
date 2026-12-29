@@ -82,7 +82,9 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "action_logout": "Отключение бота",
         "action_open_folder": "Открытие папок",
         "action_pick_folder": "Выбор папки на компьютере",
+        "action_pick_files": "Выбор файлов на компьютере",
         "action_folder_upload": "Загрузка из папки на компьютере",
+        "action_files_upload": "Загрузка выбранных файлов с компьютера",
         "action_restore": "Восстановление бэкапа базы",
         "action_purge_trash": "Окончательная очистка корзины",
         "action_copy_heavy": "Копирование файлов в буфер",
@@ -92,6 +94,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
 
         # Folder picker & local folders
         "pick_folder_prompt": "Выберите папку с фото и видео",
+        "pick_files_prompt": "Выберите фото и видео",
         "err_unknown_folder": "Неизвестная папка.",
         "err_open_folder": "Не удалось открыть папку: {err}",
         "err_pick_folder": "Не удалось открыть выбор папки: {err}",
@@ -310,7 +313,9 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "action_logout": "Disconnecting the bot",
         "action_open_folder": "Opening folders",
         "action_pick_folder": "Choosing a folder on the computer",
+        "action_pick_files": "Choosing files on the computer",
         "action_folder_upload": "Uploading from a computer folder",
+        "action_files_upload": "Uploading selected files from the computer",
         "action_restore": "Restoring a database backup",
         "action_purge_trash": "Permanently emptying Trash",
         "action_copy_heavy": "Copying files to clipboard",
@@ -320,6 +325,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
 
         # Folder picker & local folders
         "pick_folder_prompt": "Choose a folder with photos and videos",
+        "pick_files_prompt": "Choose photos and videos",
         "err_unknown_folder": "Unknown folder.",
         "err_open_folder": "Could not open folder: {err}",
         "err_pick_folder": "Could not open folder picker: {err}",

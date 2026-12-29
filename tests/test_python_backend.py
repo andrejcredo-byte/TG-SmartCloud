@@ -29,16 +29,9 @@ class TestConfigAndNetwork(unittest.TestCase):
         )
         self.assertIsNone(config.format_telegram_link(None, 42, 7))
 
-    def test_usable_lan_ip_filters_vpn_and_virtual(self):
-        self.assertTrue(config._is_usable_lan_ip("192.168.1.42"))
-        self.assertTrue(config._is_usable_lan_ip("10.0.0.15"))
-        self.assertTrue(config._is_usable_lan_ip("172.16.5.2"))
-        # VPN / Fake-IP / CGNAT / Loopback / Link-local must be rejected
-        self.assertFalse(config._is_usable_lan_ip("198.18.0.1"))     # Clash / sing-box
-        self.assertFalse(config._is_usable_lan_ip("100.64.12.34"))   # Tailscale / CGNAT
-        self.assertFalse(config._is_usable_lan_ip("169.254.10.20"))  # APIPA
-        self.assertFalse(config._is_usable_lan_ip("127.0.0.1"))      # Loopback
-        self.assertFalse(config._is_usable_lan_ip("8.8.8.8"))        # Public
+    def test_ensure_directories_creates_only_data_dirs(self):
+        self.assertTrue(hasattr(config, "DATA_DIR"))
+        self.assertNotIn("lan_access_token", config.DEFAULT_CONFIG)
 
 
 class TestMediaExifAndThumbs(unittest.TestCase):

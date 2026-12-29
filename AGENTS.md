@@ -22,7 +22,7 @@
    - Paste the token into the TG SmartCloud window and connect the bot.
 3. **Timing tip:** recommend uploading photos and sorting any `>50 MB` videos on the PC **before** enabling Cloudflare, to avoid the Telegram `409` webhook/`getUpdates` conflict.
 
-## 2. Optional Cloudflare Site (only if the user wants 24/7 phone access)
+## 2. Optional Cloudflare Site (only if the user wants phone access everywhere)
 Everything runs on Cloudflare's free tier — **no bank card, no custom domain, no R2, no KV**.
 
 Choose **one** path:

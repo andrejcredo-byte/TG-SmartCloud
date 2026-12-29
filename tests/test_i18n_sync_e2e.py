@@ -551,8 +551,7 @@ class TestI18nErrorMatrixAndAudit(ChaosE2ETestBase):
             _check_msg(lang, r_alb.json()["detail"], "empty album name")
 
             r_open = client.post("/api/open-folder", json={"folder": "secret"}, headers=hdr)
-            self.assertEqual(r_open.status_code, 400)
-            _check_msg(lang, r_open.json()["detail"], "unknown folder")
+            self.assertEqual(r_open.status_code, 404)
 
             r_f1 = client.post("/api/folder/upload", json={"folder_path": ""}, headers=hdr)
             self.assertEqual(r_f1.status_code, 400)
@@ -808,6 +807,7 @@ class TestLanguageSwitchSyncStress(ChaosE2ETestBase):
             self.assertIsNotNone(paired_row["live_video_id"])
 
         # 4) Heavy video >49 MB for Dec 2025
+        config.HEAVY_DIR.mkdir(parents=True, exist_ok=True)
         heavy1_path = config.HEAVY_DIR / f"HEAVY_DEC_{start_lang}.mp4"
         heavy1_bytes = _make_fake_mp4(8192, tag=f"H1{start_lang}".encode())
         heavy1_path.write_bytes(heavy1_bytes)
@@ -972,6 +972,7 @@ class TestLanguageSwitchSyncStress(ChaosE2ETestBase):
         )
         self.assertEqual(r1.status_code, 200)
         # Create heavy_inbox topic in RU
+        config.HEAVY_DIR.mkdir(parents=True, exist_ok=True)
         heavy_ru = config.HEAVY_DIR / "BKP_HEAVY_RU.mp4"
         heavy_ru_bytes = _make_fake_mp4(4096, tag=b"BRU")
         heavy_ru.write_bytes(heavy_ru_bytes)

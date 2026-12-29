@@ -200,6 +200,11 @@ async function loadCloudInfoCard(fallbackUrl) {
       qrWrap.classList.add("hidden");
     }
   }
+  const connectDetails = $("cloudConnectDetails");
+  if (connectDetails) {
+    const hasItems = Number(typeof state !== "undefined" && state ? (state.totalItems || (state.items && state.items.length) || 0) : 0) > 0;
+    connectDetails.open = !hasItems;
+  }
 
   const regenBtn = $("regenCloudTokenBtn");
   if (regenBtn) {

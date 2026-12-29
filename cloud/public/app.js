@@ -53,7 +53,9 @@ const state = {
   cloudMode: false,
   isLocalClient: false,
   galleryMode: safeLocalGet("tg_gallery_mode") === "grid" ? "grid" : "days",
+  sortOrder: safeLocalGet("tg_sort_order") === "asc" ? "asc" : "desc",
   pickedFolder: null,
+  pickedFiles: null,
   lanUrl: "",
   lanIps: [],
   qrMode: "ip",
@@ -533,15 +535,78 @@ async function init() {
 function renderPickedFolderUI() {
   const infoEl = $("pickedFolderInfo");
   const pickBtn = $("pickFolderBtn");
+  const pickFilesBtn = $("pickFilesBtn");
   const startBtn = $("startPickedFolderBtn");
   if (!infoEl || !pickBtn || !startBtn) return;
 
+  const pfiles = state.pickedFiles;
   const pf = state.pickedFolder;
+
+  if (pfiles && Array.isArray(pfiles.paths) && pfiles.paths.length > 0) {
+    infoEl.classList.remove("hidden");
+    if ($("pickedFolderName")) $("pickedFolderName").textContent = t("upload.filesLabel");
+    const cnt = Number(pfiles.count || pfiles.paths.length || 0);
+    const heavyCnt = Number(pfiles.heavy_count || 0);
+    const sizeStr = formatBytes(Number(pfiles.total_bytes || 0));
+    if ($("pickedFolderBadge")) $("pickedFolderBadge").textContent = String(cnt);
+    if ($("pickedFolderMeta")) {
+      $("pickedFolderMeta").textContent = heavyCnt > 0
+        ? t("upload.filesFoundHeavy", { count: cnt, size: sizeStr, heavy: heavyCnt })
+        : t("upload.filesFound", { count: cnt, size: sizeStr });
+    }
+    const pfHeavyDetails = $("pickedFolderHeavyDetails");
+    const pfHeavySummary = $("pickedFolderHeavySummary");
+    const pfHeavyList = $("pickedFolderHeavyList");
+    const pfHeavyFiles = Array.isArray(pfiles.heavy_files) ? pfiles.heavy_files : [];
+    if (pfHeavyDetails && pfHeavySummary && pfHeavyList) {
+      if (pfHeavyFiles.length > 0) {
+        pfHeavySummary.textContent = t("upload.heavyListSummary", { count: pfHeavyFiles.length });
+        pfHeavyList.innerHTML = pfHeavyFiles
+          .map((f) => `<div class="heavy-file-row"><span class="heavy-file-name" title="${escapeHtml(f.name || "")}">${escapeHtml(f.name || "")}</span><span class="heavy-file-meta">${escapeHtml(formatBytes(f.size || 0))}</span></div>`)
+          .join("");
+        pfHeavyDetails.classList.remove("hidden");
+      } else {
+        pfHeavyDetails.classList.add("hidden");
+        pfHeavyDetails.open = false;
+        pfHeavyList.innerHTML = "";
+      }
+    }
+    const skippedEl = $("pickedFolderSkipped");
+    if (skippedEl) {
+      const skippedCnt = Number(pfiles.unsupported_count || 0);
+      const skippedExts = Array.isArray(pfiles.unsupported_exts) ? pfiles.unsupported_exts : [];
+      if (skippedCnt > 0) {
+        skippedEl.textContent = skippedExts.length
+          ? t("upload.folderSkipped", { count: skippedCnt, exts: skippedExts.join(", ") })
+          : t("upload.folderSkippedPlain", { count: skippedCnt });
+        skippedEl.classList.remove("hidden");
+      } else {
+        skippedEl.textContent = "";
+        skippedEl.classList.add("hidden");
+      }
+    }
+    if ($("preserveFoldersRow")) $("preserveFoldersRow").classList.add("hidden");
+    if ($("pickedFolderAlbumsPreview")) $("pickedFolderAlbumsPreview").classList.add("hidden");
+    pickBtn.classList.remove("btn-primary");
+    pickBtn.textContent = t("upload.pickBtn");
+    if (pickFilesBtn) {
+      pickFilesBtn.classList.remove("btn-primary");
+      pickFilesBtn.textContent = t("upload.pickFilesBtn");
+    }
+    startBtn.classList.remove("hidden");
+    startBtn.disabled = cnt <= 0;
+    return;
+  }
+
   if (!pf || !pf.path) {
     infoEl.classList.add("hidden");
     startBtn.classList.add("hidden");
     pickBtn.classList.add("btn-primary");
     pickBtn.textContent = t("upload.pickBtn");
+    if (pickFilesBtn) {
+      pickFilesBtn.classList.remove("btn-primary");
+      pickFilesBtn.textContent = t("upload.pickFilesBtn");
+    }
     return;
   }
 
@@ -649,9 +714,8 @@ function updateToolsAndLocalUI(data) {
   state.lanUrl = data.lan_url || "";
   state.lanIps = Array.isArray(data.lan_ips) ? data.lan_ips : (state.lanUrl ? [state.lanUrl] : []);
 
-  if ($("authLanLockedPane")) $("authLanLockedPane").classList.toggle("hidden", !state.lanLocked);
   if ($("authCloudPane")) $("authCloudPane").classList.toggle("hidden", !state.cloudMode);
-  if ($("authBotPane")) $("authBotPane").classList.toggle("hidden", state.cloudMode || state.lanLocked);
+  if ($("authBotPane")) $("authBotPane").classList.toggle("hidden", state.cloudMode);
   if ($("logoutBtn")) $("logoutBtn").textContent = state.cloudMode ? t("nav.signOut") : t("nav.switchBot");
   if ($("menuLogoutBtn")) $("menuLogoutBtn").classList.toggle("hidden", !state.cloudMode);
   if ($("openQrBtn")) $("openQrBtn").title = state.cloudMode ? t("topbar.phoneTitleCloud") : t("topbar.phoneTitle");
@@ -672,10 +736,6 @@ function updateToolsAndLocalUI(data) {
   if ($("emptyMainDesc")) $("emptyMainDesc").textContent = state.cloudMode ? t("empty.mainDescCloud") : t("empty.mainDesc");
   if ($("trashInfoText")) $("trashInfoText").innerHTML = state.cloudMode ? t("trash.infoCloud") : t("trash.info");
   if ($("similarSearchDesc")) $("similarSearchDesc").textContent = state.cloudMode ? t("sim.searchingDescCloud") : t("sim.searchingDesc");
-
-  if ($("openInboxFolderBtn")) $("openInboxFolderBtn").classList.toggle("hidden", !state.isLocalClient);
-  if ($("regenLanKeyBtn")) $("regenLanKeyBtn").classList.toggle("hidden", !state.isLocalClient);
-  if ($("qrTabCloudBtn")) $("qrTabCloudBtn").classList.toggle("hidden", !state.isLocalClient);
 
   if ($("installWarningBanner") && $("installWarningText")) {
     const warn = (state.isLocalClient && !safeSessionGet("tg_install_warn_dismissed")) ? (data.install_warning || "") : "";
@@ -703,7 +763,8 @@ function updateToolsAndLocalUI(data) {
       $("directUploadBlock").classList.toggle("hidden", !isRemote);
     }
     if ($("cloudUploadNotice")) {
-      $("cloudUploadNotice").classList.toggle("hidden", !state.cloudMode);
+      const hasAnyItems = Number((data.stats && data.stats.total_items) || state.totalItems || 0) > 0;
+      $("cloudUploadNotice").classList.toggle("hidden", !state.cloudMode || hasAnyItems);
     }
     if (state.cloudMode) {
       if ($("dropzoneTitle")) $("dropzoneTitle").textContent = t("upload.dropTitleCloud");
@@ -879,32 +940,18 @@ function updateToolsAndLocalUI(data) {
   if ($("stopHeavyBtn")) {
     $("stopHeavyBtn").classList.toggle("hidden", !heavy.running);
   }
-  if ($("openHeavyFolderBtn")) {
-    $("openHeavyFolderBtn").classList.toggle("hidden", !(state.isLocalClient && heavyDirCnt > 0));
-  }
   if ($("clearHeavyExternalBtn")) {
     $("clearHeavyExternalBtn").classList.toggle("hidden", !(state.isLocalClient && !heavy.running && heavyExtCnt > 0));
   }
 }
 
-function syncInboxDetailsState(inboxCount) {
-  const cnt = Number(inboxCount || 0);
-  if ($("inboxCountText")) $("inboxCountText").textContent = cnt;
-  const box = $("pcInboxBox");
-  if (box && cnt > 0 && !box.open) {
-    box.open = true;
-  }
-}
+function syncInboxDetailsState() {}
 
 async function refreshStatus() {
   const data = await api("/api/status");
   updateToolsAndLocalUI(data);
   const auth = data.auth || {};
   state.forumId = (auth && (auth.forum_id || auth.bot_chat_id)) || null;
-
-  if ($("inboxPathText")) $("inboxPathText").textContent = data.inbox_path || "inbox/";
-  syncInboxDetailsState(data.inbox_count);
-  $("lanUrlText").textContent = state.lanUrl || "";
 
   if (!auth.authorized) {
     $("authScreen").classList.remove("hidden");
@@ -1099,6 +1146,112 @@ async function loadYears() {
   renderYearsBar();
 }
 
+function bindHorizontalDesktopScroll(el) {
+  if (!el || el.dataset.hscrollBound === "1") return;
+  el.dataset.hscrollBound = "1";
+
+  let wrap = el.parentElement;
+  if (!wrap || !wrap.classList.contains("hscroll-wrap")) {
+    wrap = document.createElement("div");
+    wrap.className = "hscroll-wrap";
+    if (el.parentNode) {
+      el.parentNode.insertBefore(wrap, el);
+      wrap.appendChild(el);
+    }
+  }
+
+  let prevBtn = wrap.querySelector(".hscroll-arrow.prev");
+  let nextBtn = wrap.querySelector(".hscroll-arrow.next");
+  if (!prevBtn) {
+    prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.className = "hscroll-arrow prev hidden";
+    prevBtn.setAttribute("aria-label", "Scroll left");
+    prevBtn.textContent = "‹";
+    wrap.appendChild(prevBtn);
+  }
+  if (!nextBtn) {
+    nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "hscroll-arrow next hidden";
+    nextBtn.setAttribute("aria-label", "Scroll right");
+    nextBtn.textContent = "›";
+    wrap.appendChild(nextBtn);
+  }
+
+  const updateArrows = () => {
+    const isHidden = el.classList.contains("hidden");
+    const overflow = !isHidden && el.scrollWidth > el.clientWidth + 2;
+    const canPrev = overflow && el.scrollLeft > 2;
+    const canNext = overflow && el.scrollLeft < el.scrollWidth - el.clientWidth - 2;
+    prevBtn.classList.toggle("hidden", !canPrev);
+    nextBtn.classList.toggle("hidden", !canNext);
+    wrap.classList.toggle("has-prev", canPrev);
+    wrap.classList.toggle("has-next", canNext);
+  };
+  el._updateHScrollArrows = updateArrows;
+
+  prevBtn.onclick = (e) => {
+    e.stopPropagation();
+    el.scrollBy({ left: -Math.max(160, Math.round(el.clientWidth * 0.7)), behavior: "smooth" });
+  };
+  nextBtn.onclick = (e) => {
+    e.stopPropagation();
+    el.scrollBy({ left: Math.max(160, Math.round(el.clientWidth * 0.7)), behavior: "smooth" });
+  };
+
+  el.addEventListener("scroll", updateArrows, { passive: true });
+  el.addEventListener("wheel", (e) => {
+    if (el.scrollWidth <= el.clientWidth + 2) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
+
+  let dragging = false;
+  let moved = false;
+  let startX = 0;
+  let startScroll = 0;
+  el.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || el.scrollWidth <= el.clientWidth + 2) return;
+    dragging = true;
+    moved = false;
+    startX = e.clientX;
+    startScroll = el.scrollLeft;
+    el.classList.add("is-dragging");
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startX;
+    if (Math.abs(dx) > 6) moved = true;
+    el.scrollLeft = startScroll - dx;
+  });
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    el.classList.remove("is-dragging");
+    if (moved) {
+      el.dataset.suppressClick = "1";
+      setTimeout(() => { delete el.dataset.suppressClick; }, 60);
+    }
+  });
+  el.addEventListener("click", (e) => {
+    if (el.dataset.suppressClick === "1") {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(updateArrows);
+    ro.observe(el);
+  } else {
+    window.addEventListener("resize", updateArrows, { passive: true });
+  }
+  requestAnimationFrame(updateArrows);
+}
+
 function renderYearsBar() {
   const bar = $("yearsBar");
   const show = state.years.length > 1
@@ -1106,8 +1259,12 @@ function renderYearsBar() {
     && state.topicId === null
     && state.albumId === null
     && !(state.mobileTab === "collections" && !state.inCollectionDetail);
+  const prevScroll = bar.scrollLeft;
   bar.classList.toggle("hidden", !show);
-  if (!show) return;
+  if (!show) {
+    if (bar._updateHScrollArrows) bar._updateHScrollArrows();
+    return;
+  }
 
   bar.innerHTML = "";
   const allBtn = document.createElement("button");
@@ -1123,6 +1280,13 @@ function renderYearsBar() {
     btn.onclick = () => { if (state.selectMode) setSelectMode(false); state.year = y.year; renderYearsBar(); loadItems(true); };
     bar.appendChild(btn);
   }
+  bar.scrollLeft = prevScroll;
+  bindHorizontalDesktopScroll(bar);
+  const activeBtn = bar.querySelector(".year-pill.active");
+  if (activeBtn && typeof activeBtn.scrollIntoView === "function") {
+    try { activeBtn.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" }); } catch (_) {}
+  }
+  if (bar._updateHScrollArrows) requestAnimationFrame(bar._updateHScrollArrows);
 }
 
 async function loadMemories() {
@@ -1180,6 +1344,7 @@ function renderMemories() {
     card.onclick = () => openStoryViewer(gi, 0);
     row.appendChild(card);
   });
+  bindHorizontalDesktopScroll(row);
 }
 
 /* Stories / Slideshow Player for "On This Day" */
@@ -3050,6 +3215,7 @@ async function loadItems(reset = true) {
     if (state.albumId !== null) params.set("album_id", String(state.albumId));
     if (state.year !== null) params.set("year", String(state.year));
     if (state.search.trim()) params.set("search", state.search.trim());
+    params.set("sort", state.sortOrder === "asc" ? "asc" : "desc");
     params.set("limit", "240");
     if (reset) {
       params.set("offset", "0");
@@ -3442,6 +3608,31 @@ function setGalleryMode(mode) {
   syncGalleryModeUI();
   renderGallery();
   updateFloatingScrollDate();
+}
+
+function syncSortOrderUI() {
+  const order = state.sortOrder === "asc" ? "asc" : "desc";
+  document.querySelectorAll("[data-sort-order]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.sortOrder === order);
+  });
+  const deskBtn = $("desktopSortBtn");
+  if (deskBtn) {
+    deskBtn.classList.toggle("active", order === "asc");
+    deskBtn.title = order === "asc" ? t("sort.oldest") : t("sort.newest");
+    deskBtn.setAttribute("aria-label", deskBtn.title);
+    deskBtn.innerHTML = order === "asc"
+      ? `<svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m7 10 5-5 5 5"/></svg>`
+      : `<svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m7 14 5 5 5-5"/></svg>`;
+  }
+}
+
+function setSortOrder(order) {
+  const next = order === "asc" ? "asc" : "desc";
+  if (state.sortOrder === next) return;
+  state.sortOrder = next;
+  safeLocalSet("tg_sort_order", next);
+  syncSortOrderUI();
+  loadItems(true);
 }
 
 let _scrollDateRaf = 0;
@@ -5651,11 +5842,26 @@ async function copyFieldText(value) {
   }
 }
 
+function syncCloudPaneLayout(isConnected) {
+  const connectedCard = $("cfConnectedCard");
+  const setupDetails = $("cfSetupDetails");
+  const syncControls = $("cfSyncControlsWrap");
+  const connectedSlot = $("cfConnectedSyncSlot");
+  const setupSlot = $("cfSetupSyncSlot");
+  if (connectedCard) connectedCard.classList.toggle("hidden", !isConnected);
+  if (setupDetails) setupDetails.open = !isConnected;
+  if (syncControls) {
+    const targetSlot = isConnected ? connectedSlot : setupSlot;
+    if (targetSlot && syncControls.parentElement !== targetSlot) {
+      targetSlot.appendChild(syncControls);
+    }
+  }
+}
+
 function updateLocalCloudQrPreview(rawUrl) {
-  const wrap = $("cfLocalQrWrap");
   const img = $("cfLocalQrImg");
   const link = $("cfLocalSiteLink");
-  if (!wrap || !img) return;
+  if (!img) return;
   let cleanOrigin = "";
   const txt = String(rawUrl || "").trim();
   if (txt) {
@@ -5675,9 +5881,12 @@ function updateLocalCloudQrPreview(rawUrl) {
       link.href = cleanOrigin;
       link.textContent = cleanOrigin;
     }
-    wrap.classList.remove("hidden");
   } else {
-    wrap.classList.add("hidden");
+    img.removeAttribute("src");
+    if (link) {
+      link.href = "#";
+      link.textContent = "";
+    }
   }
 }
 
@@ -5702,8 +5911,11 @@ async function loadCloudConfigPane() {
     if ($("cfSiteUrlInput") && document.activeElement !== $("cfSiteUrlInput")) {
       $("cfSiteUrlInput").value = data.cloud_url || "";
     }
-    updateLocalCloudQrPreview(($("cfSiteUrlInput") && $("cfSiteUrlInput").value) || data.cloud_url || "");
+    const effectiveUrl = ($("cfSiteUrlInput") && $("cfSiteUrlInput").value) || data.cloud_url || "";
     _cfHasSavedToken = Boolean(data.has_sync_token);
+    const isConnected = Boolean(String(effectiveUrl).trim() && _cfHasSavedToken);
+    updateLocalCloudQrPreview(effectiveUrl);
+    syncCloudPaneLayout(isConnected);
     if ($("cfSyncTokenInput")) {
       $("cfSyncTokenInput").placeholder = _cfHasSavedToken
         ? t("cf.tokenSavedPlaceholder")
@@ -5734,22 +5946,16 @@ async function saveCloudConfigQuiet() {
       $("cfSyncTokenInput").value = "";
       $("cfSyncTokenInput").placeholder = t("cf.tokenSavedPlaceholder");
     }
-    updateLocalCloudQrPreview(res.cloud_url || payload.cloud_url);
+    const effectiveUrl = res.cloud_url || payload.cloud_url;
+    updateLocalCloudQrPreview(effectiveUrl);
+    syncCloudPaneLayout(Boolean(String(effectiveUrl || "").trim() && _cfHasSavedToken));
   }
   return res;
 }
 
 function updateQrModalView() {
-  const img = $("qrImage");
-  const urlEl = $("lanUrlText");
-  const ipBtn = $("qrTabIpBtn");
-  const cloudBtn = $("qrTabCloudBtn");
-  const localPane = $("qrLocalPane");
   const cloudPane = $("qrCloudPane");
   const cloudInfoPane = $("qrCloudInfoPane");
-  const modeTabs = $("qrModeTabs");
-  const ipPickerWrap = $("qrIpPickerWrap");
-  const ipSelect = $("qrIpSelect");
 
   if ($("qrModalTitle")) {
     $("qrModalTitle").textContent = state.cloudMode ? t("qr.titleCloud") : t("qr.title");
@@ -5757,53 +5963,14 @@ function updateQrModalView() {
 
   if (state.cloudMode) {
     stopCloudSyncPolling();
-    if (modeTabs) modeTabs.classList.add("hidden");
-    if (localPane) localPane.classList.add("hidden");
     if (cloudPane) cloudPane.classList.add("hidden");
     if (cloudInfoPane) cloudInfoPane.classList.remove("hidden");
     if (typeof loadCloudInfoCard === "function") loadCloudInfoCard(state.lanUrl || window.location.origin);
     return;
   }
-  if (modeTabs) modeTabs.classList.toggle("hidden", !state.isLocalClient);
   if (cloudInfoPane) cloudInfoPane.classList.add("hidden");
-
-  if (state.qrMode !== "cloud") state.qrMode = "ip";
-  if (state.qrMode === "cloud" && !state.isLocalClient) state.qrMode = "ip";
-  if (ipBtn) ipBtn.classList.toggle("active", state.qrMode === "ip");
-  if (cloudBtn) cloudBtn.classList.toggle("active", state.qrMode === "cloud");
-
-  if (state.qrMode === "cloud") {
-    if (localPane) localPane.classList.add("hidden");
-    if (cloudPane) cloudPane.classList.remove("hidden");
-    loadCloudConfigPane();
-    return;
-  }
-  stopCloudSyncPolling();
-  if (localPane) localPane.classList.remove("hidden");
-  if (cloudPane) cloudPane.classList.add("hidden");
-
-  const ips = state.lanIps && state.lanIps.length ? state.lanIps : (state.lanUrl ? [state.lanUrl] : []);
-  if (!state.qrSelectedIp || !ips.includes(state.qrSelectedIp)) {
-    state.qrSelectedIp = ips[0] || state.lanUrl || "";
-  }
-  if (ipPickerWrap && ipSelect) {
-    if (ips.length > 1) {
-      ipSelect.innerHTML = ips.map((u) => {
-        let label = u;
-        try { label = `http://${new URL(u).host}`; } catch (_) {}
-        return `<option value="${escapeHtml(u)}">${escapeHtml(label)}</option>`;
-      }).join("");
-      ipSelect.value = state.qrSelectedIp;
-      ipPickerWrap.classList.remove("hidden");
-    } else {
-      ipPickerWrap.classList.add("hidden");
-    }
-  }
-  const chosenUrl = state.qrSelectedIp || state.lanUrl || "";
-  if (urlEl) urlEl.textContent = chosenUrl;
-  let ipOnly = "";
-  try { ipOnly = new URL(chosenUrl).hostname; } catch (_) {}
-  if (img) img.src = `/api/qr?mode=ip${ipOnly ? `&ip=${encodeURIComponent(ipOnly)}` : ""}&t=${Date.now()}`;
+  if (cloudPane) cloudPane.classList.remove("hidden");
+  loadCloudConfigPane();
 }
 
 function bindEvents() {
@@ -5821,6 +5988,22 @@ function bindEvents() {
     };
   });
   syncGalleryModeUI();
+  document.querySelectorAll("[data-sort-order]").forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      setSortOrder(btn.dataset.sortOrder);
+    };
+  });
+  if ($("desktopSortBtn")) {
+    $("desktopSortBtn").onclick = (e) => {
+      e.stopPropagation();
+      setSortOrder(state.sortOrder === "asc" ? "desc" : "asc");
+    };
+  }
+  syncSortOrderUI();
+  if ($("cfCopySiteLinkBtn")) {
+    $("cfCopySiteLinkBtn").onclick = () => copyFieldText($("cfLocalSiteLink")?.textContent || "");
+  }
   window.addEventListener("scroll", scheduleScrollDateUpdate, { passive: true });
   document.addEventListener("scroll", scheduleScrollDateUpdate, { capture: true, passive: true });
   window.addEventListener("touchmove", scheduleScrollDateUpdate, { passive: true });
@@ -6052,6 +6235,7 @@ function bindEvents() {
       try {
         const res = await api("/api/pick-folder", { method: "POST" });
         if (res && !res.cancelled && res.path) {
+          state.pickedFiles = null;
           state.pickedFolder = {
             path: res.path,
             name: res.name || res.path,
@@ -6085,11 +6269,71 @@ function bindEvents() {
       renderPickedFolderUI();
     };
   }
+  if ($("pickFilesBtn")) {
+    $("pickFilesBtn").onclick = async () => {
+      const btn = $("pickFilesBtn");
+      const prevText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = t("upload.pickingBtn");
+      try {
+        const res = await api("/api/pick-files", { method: "POST" });
+        if (res && !res.cancelled && Array.isArray(res.paths)) {
+          state.pickedFolder = null;
+          state.pickedFiles = {
+            paths: res.paths,
+            count: Number(res.count || res.paths.length || 0),
+            total_bytes: Number(res.total_bytes || 0),
+            heavy_count: Number(res.heavy_count || 0),
+            heavy_files: Array.isArray(res.heavy_files) ? res.heavy_files : [],
+            unsupported_count: Number(res.unsupported_count || 0),
+            unsupported_exts: Array.isArray(res.unsupported_exts) ? res.unsupported_exts : [],
+          };
+          renderPickedFolderUI();
+        } else {
+          btn.textContent = prevText;
+        }
+      } catch (e) {
+        btn.textContent = prevText;
+        showToast(e.message || t("upload.folderPickErr"), 5000);
+      } finally {
+        btn.disabled = false;
+        if (state.pickedFiles && Array.isArray(state.pickedFiles.paths) && state.pickedFiles.paths.length > 0) {
+          renderPickedFolderUI();
+        }
+      }
+    };
+  }
   if ($("startPickedFolderBtn")) {
     $("startPickedFolderBtn").onclick = async () => {
+      const pfiles = state.pickedFiles;
       const pf = state.pickedFolder;
-      if (!pf || !pf.path) return;
       const btn = $("startPickedFolderBtn");
+      if (pfiles && Array.isArray(pfiles.paths) && pfiles.paths.length > 0) {
+        btn.disabled = true;
+        try {
+          const res = await api("/api/files/upload", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ paths: pfiles.paths }),
+          });
+          if (res && res.already_running) {
+            showToast(t("upload.folderAlreadyRunning"));
+          } else {
+            $("uploadModal").classList.add("hidden");
+            state.pickedFiles = null;
+            renderPickedFolderUI();
+            showToast(t("upload.folderStarted", { name: t("upload.filesLabel") }), 4500);
+          }
+          pollBackgroundStatus();
+          setTimeout(() => pollBackgroundStatus(), 500);
+        } catch (e) {
+          showToast(e.message || t("upload.folderStartErr"), 5000);
+        } finally {
+          btn.disabled = false;
+        }
+        return;
+      }
+      if (!pf || !pf.path) return;
       btn.disabled = true;
       try {
         const res = await api("/api/folder/upload", {
@@ -6113,19 +6357,6 @@ function bindEvents() {
       } finally {
         btn.disabled = !state.pickedFolder || Number(state.pickedFolder.count || 0) <= 0;
       }
-    };
-  }
-
-  if ($("openInboxFolderBtn")) {
-    $("openInboxFolderBtn").onclick = async () => {
-      try { await api("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder: "inbox" }) }); }
-      catch (e) { showToast(e.message, 4500); }
-    };
-  }
-  if ($("openHeavyFolderBtn")) {
-    $("openHeavyFolderBtn").onclick = async () => {
-      try { await api("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder: "heavy_files" }) }); }
-      catch (e) { showToast(e.message, 4500); }
     };
   }
 
@@ -6366,33 +6597,6 @@ function bindEvents() {
       if (e.target === $("switchGroupModal")) closeSwitchModal();
     };
   }
-  if ($("qrTabIpBtn")) {
-    $("qrTabIpBtn").onclick = () => { state.qrMode = "ip"; updateQrModalView(); };
-  }
-  if ($("qrTabCloudBtn")) {
-    $("qrTabCloudBtn").onclick = () => { state.qrMode = "cloud"; updateQrModalView(); };
-  }
-  if ($("copyLanUrlBtn")) {
-    $("copyLanUrlBtn").onclick = () => copyFieldText($("lanUrlText")?.textContent || "");
-  }
-  if ($("regenLanKeyBtn")) {
-    $("regenLanKeyBtn").onclick = async () => {
-      const ok = await uiConfirm(t("qr.regenConfirm"), { danger: true });
-      if (!ok) return;
-      try {
-        const res = await api("/api/lan/regenerate-key", { method: "POST", body: "{}" });
-        if (res && res.ok) {
-          state.lanUrl = res.lan_url || "";
-          state.lanIps = Array.isArray(res.lan_ips) ? res.lan_ips : (state.lanUrl ? [state.lanUrl] : []);
-          state.qrSelectedIp = state.lanIps[0] || state.lanUrl || "";
-          updateQrModalView();
-          showToast(t("qr.keyRegened"));
-        }
-      } catch (e) {
-        showToast(e.message || "Error");
-      }
-    };
-  }
   if ($("cfToggleBotTokenBtn")) {
     $("cfToggleBotTokenBtn").onclick = () => {
       const inp = $("cfBotTokenVal");
@@ -6448,10 +6652,6 @@ function bindEvents() {
       }
     };
   }
-  if ($("qrIpSelect")) {
-    $("qrIpSelect").onchange = (e) => { state.qrSelectedIp = e.target.value; updateQrModalView(); };
-  }
-
   $("syncBtn").onclick = async () => {
     try {
       const res = await api("/api/sync", { method: "POST" });
@@ -6494,17 +6694,6 @@ function bindEvents() {
       }
     };
   }
-  $("startInboxBtn").onclick = async () => {
-    try {
-      await api("/api/inbox/upload", { method: "POST" });
-      $("uploadModal").classList.add("hidden");
-      pollBackgroundStatus();
-      setTimeout(() => pollBackgroundStatus(), 500);
-    } catch (e) {
-      showToast(e.message, 5000);
-    }
-  };
-
   const dz = $("dropzone"), picker = $("filePicker");
   dz.onclick = () => { picker.value = ""; picker.click(); };
   picker.onchange = () => {

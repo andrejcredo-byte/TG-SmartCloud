@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=36" />
   <title>TG SmartCloud</title>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=194" />
-  <link rel="stylesheet" href="/styles.css?v=67" />
+  <link rel="stylesheet" href="/styles.css?v=68" />
 </head>
 <body>
   <!-- AUTH SCREEN (Telegram Bot API only) -->
@@ -36,16 +36,6 @@
       </div>
 
       <div id="authError" class="error-box hidden"></div>
-
-      <div id="authLanLockedPane" class="hidden" style="text-align:center;padding:10px 4px 4px;">
-        <div style="width:50px;height:50px;margin:0 auto 12px;border-radius:15px;background:rgba(48,209,88,0.14);border:1px solid rgba(48,209,88,0.35);display:flex;align-items:center;justify-content:center;">
-          <svg class="sf-icon" style="width:24px;height:24px;color:#30d158;" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-        </div>
-        <div style="font-size:16px;font-weight:600;margin-bottom:6px;" data-i18n="lan.lockedTitle">Доступ по Wi-Fi защищён</div>
-        <p class="auth-sub" style="margin-bottom:4px;" data-i18n-html="lan.lockedDesc">
-          Нажмите кнопку <b>«Телефон»</b> в верхней панели программы на компьютере и наведите камеру телефона на QR-код.
-        </p>
-      </div>
 
       <div id="authCloudPane" class="hidden">
         <div id="authCloudForm">
@@ -224,6 +214,9 @@
             <button type="button" data-gallery-mode="days" data-i18n="view.modeDays">По дням</button>
             <button type="button" data-gallery-mode="grid" data-i18n="view.modeGrid">Лента</button>
           </div>
+          <button id="desktopSortBtn" type="button" class="btn btn-icon desktop-sort-btn" aria-label="Сортировка по дате" title="Сначала новые">
+            <svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m7 14 5 5 5-5"/></svg>
+          </button>
           <div class="desktop-zoom-wrap" data-i18n-title="topbar.zoomTitle" title="Размер плиток">
             <svg class="sf-icon" style="width:15px;height:15px;color:var(--muted);" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
             <input id="desktopZoomSlider" type="range" min="110" max="260" value="160" />
@@ -288,6 +281,12 @@
           <div class="gallery-mode-segmented mobile-mode-seg" role="group" data-i18n-aria="view.modeLabel" aria-label="Вид галереи">
             <button type="button" data-gallery-mode="days" data-i18n="view.modeDays">По дням</button>
             <button type="button" data-gallery-mode="grid" data-i18n="view.modeGrid">Лента</button>
+          </div>
+          <div class="more-menu-sep"></div>
+          <div style="font-size:11.5px;color:var(--muted);padding:4px 10px;" data-i18n="sort.label">Сортировка</div>
+          <div class="gallery-mode-segmented mobile-mode-seg" role="group" data-i18n-aria="sort.label" aria-label="Сортировка">
+            <button type="button" data-sort-order="desc" data-i18n="sort.newest">Сначала новые</button>
+            <button type="button" data-sort-order="asc" data-i18n="sort.oldest">Сначала старые</button>
           </div>
         </div>
         <div class="more-menu-sep"></div>
@@ -494,30 +493,12 @@
 
             <div class="upload-card-actions">
               <button id="pickFolderBtn" class="btn btn-primary" style="flex:1;" data-i18n="upload.pickBtn">Выбрать папку…</button>
+              <button id="pickFilesBtn" class="btn" style="flex:1;" data-i18n="upload.pickFilesBtn">Выбрать файлы…</button>
               <button id="startPickedFolderBtn" class="btn btn-primary hidden" style="flex:1;" data-i18n="upload.startBtn">Начать загрузку</button>
             </div>
           </div>
 
-          <!-- 2. SECONDARY: COMPACT COLLAPSIBLE INBOX/ CARD (AUTO-OPENS WHEN > 0) -->
-          <details id="pcInboxBox" class="inbox-box inbox-box-compact inbox-details">
-            <summary class="inbox-compact-head">
-              <div class="inbox-compact-title">
-                <svg class="sf-icon" style="color:#5ac8fa;width:16px;height:16px;" viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.4 6.5 4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5l-1.4-6.5A2 2 0 0 0 16.6 5H7.4a2 2 0 0 0-2 1.5Z"/></svg>
-                <span data-i18n-html="upload.inboxTitle">Папка <code>inbox/</code></span>
-              </div>
-              <span class="inbox-queue-pill"><span data-i18n="upload.inboxQueue">В очереди:</span> <b id="inboxCountText">0</b></span>
-            </summary>
-            <div class="inbox-details-body">
-              <div id="inboxPathText" class="inbox-path" style="margin-bottom:6px;">inbox/</div>
-              <div style="font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:10px;" data-i18n-html="upload.inboxHint">После загрузки файлы переносятся в <code>uploaded/</code>, а &gt;50 МБ — в <code>heavy_files/</code>.</div>
-              <div class="upload-card-actions">
-                <button id="startInboxBtn" class="btn" style="flex:1;font-size:13px;" data-i18n="upload.inboxStartBtn">Загрузить всё из inbox/</button>
-                <button id="openInboxFolderBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.inboxOpenBtn" data-i18n-title="upload.inboxOpenTitle" title="Открыть папку inbox/ на компьютере">Открыть inbox/</button>
-              </div>
-            </div>
-          </details>
-
-          <!-- 3. HEAVY FILES (>50 MB) — COMPLETELY HIDDEN WHILE COUNT IS 0 -->
+          <!-- 2. HEAVY FILES (>50 MB) — COMPLETELY HIDDEN WHILE COUNT IS 0 -->
           <div id="heavyBox" class="inbox-box heavy-box hidden">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <div style="font-weight:600;font-size:14px;" data-i18n="upload.heavyTitle">Большие файлы (более 50 МБ)</div>
@@ -542,7 +523,6 @@
               <button id="copyHeavyBatchBtn" class="btn btn-primary hidden" style="flex:1;font-size:13px;"></button>
               <button id="revealHeavyFilesBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.heavyRevealBtn">Показать в Finder</button>
               <button id="stopHeavyBtn" class="btn btn-danger hidden" style="font-size:13px;" data-i18n="upload.heavyStopBtn">Остановить</button>
-              <button id="openHeavyFolderBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.heavyOpenBtn" data-i18n-title="upload.heavyOpenTitle" title="Открыть папку heavy_files/ на компьютере">Открыть heavy_files/</button>
               <button id="clearHeavyExternalBtn" class="btn hidden" style="font-size:13px;" data-i18n="upload.heavyClearBtn" data-i18n-title="upload.heavyClearTitle" title="Убрать внешние файлы из списка (оригиналы на диске останутся)">Очистить список</button>
             </div>
           </div>
@@ -599,74 +579,22 @@
         <h2 id="qrModalTitle" data-i18n="qr.title">Открыть на телефоне</h2>
         <button class="btn btn-icon" id="closeQrModal" data-i18n-title="lb.closeTitle"><svg class="sf-icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
-      <div id="qrModeTabs" class="segmented-glass" style="margin-bottom:12px;">
-        <button id="qrTabIpBtn" class="seg-btn active" data-i18n="qr.tabIp">Wi-Fi IP</button>
-        <button id="qrTabCloudBtn" class="seg-btn hidden" data-i18n="qr.tabCloud">Cloudflare</button>
-      </div>
-      <div id="qrLocalPane">
-        <div id="qrIpPickerWrap" class="hidden" style="margin-bottom:10px;">
-          <select id="qrIpSelect" class="glass-select" data-i18n-aria="qr.selectIpAria" aria-label="Выберите Wi-Fi IP"></select>
-        </div>
-        <div class="qr-wrap">
-          <img id="qrImage" alt="QR" />
-          <div id="lanUrlText" class="qr-url">http://...</div>
-          <div class="qr-actions-row">
-            <button id="copyLanUrlBtn" type="button" class="btn" style="font-size:12.5px;padding:6px 12px;" data-i18n="qr.copyLinkBtn">Копировать ссылку</button>
-            <button id="regenLanKeyBtn" type="button" class="btn hidden" style="font-size:12.5px;padding:6px 12px;" data-i18n="qr.regenKeyBtn">Новый QR-ключ</button>
-          </div>
-          <div class="qr-hints-box" data-i18n-html="qr.hints">
-            <div><b>iPhone (Safari):</b> «Поделиться → На экран «Домой»» — откроется на весь экран. Скачанные оригиналы попадают в <b>«Файлы → Загрузки»</b> (оттуда их легко сохранить в «Фото»).</div>
-            <div style="margin-top:6px;"><b>Android (Chrome):</b> «Меню → Добавить на гл. экран» (в домашнем Wi-Fi откроется со строкой адреса).</div>
-            <div style="margin-top:6px;"><b>Вне дома (iPhone и Android):</b> переключитесь на вкладку <b>Cloudflare</b> выше — личный сайт работает, даже когда компьютер выключен.</div>
-            <div class="qr-wifi-warn">🔒 Доступ по Wi-Fi защищён ключом в QR-коде — чужие устройства в сети галерею не откроют.</div>
-          </div>
-        </div>
-      </div>
       <div id="qrCloudPane" class="hidden cf-pane">
-        <div class="cf-intro" data-i18n="cf.intro">Бесплатный личный сайт на Cloudflare (без карты и без домена): работает везде, даже когда компьютер выключен.</div>
-        <div class="cf-step">
-          <div class="cf-step-title" data-i18n="cf.step1Title">1. Создайте свой сайт в 1 клик (~5–10 мин вместе с шагом 2)</div>
-          <div class="cf-step-hint" data-i18n-html="cf.step1Hint">Сначала загрузите архив через компьютер. Понадобятся бесплатные аккаунты <b>Cloudflare</b> и <b>GitHub</b> (или GitLab) — на экране деплоя можно отметить <b>Create private Git repository</b>, чтобы копия кода была приватной.</div>
-          <a id="cfDeployBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-full" style="text-decoration:none;margin-top:8px;" data-i18n="cf.deployBtn">Deploy to Cloudflare</a>
-          <div id="cfDeployMissing" class="cf-note hidden" data-i18n="cf.deployPending">Ссылка на кнопку появится после публикации репозитория на GitHub.</div>
+        <div id="cfConnectedCard" class="cf-step cf-qr-card hidden">
+          <div class="cf-qr-label" data-i18n="cf.qrScanHint">Отсканируйте камерой телефона, чтобы открыть ваш сайт:</div>
+          <img id="cfLocalQrImg" class="cf-qr-img" alt="Cloudflare QR" />
+          <div class="cf-connected-link-row">
+            <a id="cfLocalSiteLink" class="qr-url" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;"></a>
+            <button id="cfCopySiteLinkBtn" class="btn" type="button" style="font-size:12px;padding:5px 10px;" data-i18n="cf.copyBtn">Копировать</button>
+          </div>
+          <div id="cfConnectedSyncSlot" style="width:100%;margin-top:8px;"></div>
+          <div class="qr-hints-box" style="width:100%;margin-top:8px;text-align:left;" data-i18n-html="qr.hintsCloud">
+            <div><b>iPhone (Safari):</b> «Поделиться → На экран «Домой»» — откроется как полноценное приложение.</div>
+            <div style="margin-top:6px;"><b>Android (Chrome):</b> «Меню → Установить приложение» или «Добавить на гл. экран».</div>
+            <div style="margin-top:6px;"><b>Безопасность:</b> сайт защищён входом по номеру телефона и подтверждением в вашем Telegram-боте — посторонние по ссылке ничего не увидят.</div>
+          </div>
         </div>
-        <div class="cf-step">
-          <div class="cf-step-title" data-i18n="cf.step2Title">2. Заполните 4 поля в Cloudflare</div>
-          <div class="cf-copy-row">
-            <label for="cfBotTokenVal">BOT_TOKEN</label>
-            <div class="cf-input-group">
-              <input id="cfBotTokenVal" class="input" type="password" readonly />
-              <button id="cfToggleBotTokenBtn" class="btn" type="button" data-i18n-title="cf.toggleTokenTitle" title="Показать / скрыть" aria-pressed="false" style="padding:0 10px;display:inline-flex;align-items:center;justify-content:center;"><svg class="sf-icon icon-eye-open" viewBox="0 0 24 24"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="sf-icon icon-eye-off hidden" viewBox="0 0 24 24"><path d="M10.7 5.7A10.9 10.9 0 0 1 12 5.5c6.2 0 10 6.5 10 6.5a18.2 18.2 0 0 1-3.2 4.1"/><path d="M6.6 6.6A18.3 18.3 0 0 0 2 12s3.8 6.5 10 6.5a10.7 10.7 0 0 0 5.4-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg></button>
-              <button id="cfCopyBotTokenBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
-            </div>
-          </div>
-          <div class="cf-copy-row">
-            <label for="cfChatIdVal">CHAT_ID</label>
-            <div class="cf-input-group">
-              <input id="cfChatIdVal" class="input" type="text" readonly />
-              <button id="cfCopyChatIdBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
-            </div>
-          </div>
-          <div class="cf-direct-box">
-            <div class="cf-direct-title" data-i18n="cf.step2DirectTitle">А эти 2 поля впишите сразу на странице Cloudflare:</div>
-            <ul class="cf-direct-list">
-              <li data-i18n-html="cf.step2PhoneItem"><b>OWNER_PHONE</b> — ваш номер телефона в Telegram с <code>+</code> (например, <code>+79991234567</code>)</li>
-              <li data-i18n-html="cf.step2TgIdItem"><b>OWNER_TG_ID</b> — только цифры вашего ID (узнать за секунду в <a href="https://t.me/userinfobot" target="_blank" rel="noopener noreferrer">@userinfobot</a>)</li>
-            </ul>
-          </div>
-          <div class="cf-step-hint" style="margin-top:8px;" data-i18n-html="cf.botStartHint">Важно: перед первым входом на сайте откройте личный чат со своим ботом в Telegram и нажмите <b>Start</b> («Запустить»).</div>
-        </div>
-        <div class="cf-step">
-          <div class="cf-step-title" data-i18n="cf.step3Title">3. Подключите сайт и синхронизируйте галерею одной кнопкой (~1–10 мин)</div>
-          <div class="cf-step-hint" data-i18n-html="cf.step3Hint">Откройте созданный сайт и войдите через Telegram. Нажмите там <b>«Телефон»</b> — увидите адрес сайта и одноразовый код подключения. Вставьте их ниже и нажмите <b>«Отправить на сайт»</b>: программа сама перенесёт галерею и превью, а оригиналы останутся в Telegram.</div>
-          <div class="cf-copy-row">
-            <label for="cfSiteUrlInput" data-i18n="cf.siteUrlLabel">Адрес вашего сайта</label>
-            <input id="cfSiteUrlInput" class="input" type="url" placeholder="https://tg-smartcloud.example.workers.dev" />
-          </div>
-          <div class="cf-copy-row">
-            <label for="cfSyncTokenInput" data-i18n="cf.syncTokenLabel">Код подключения (на сайте → «Телефон»)</label>
-            <input id="cfSyncTokenInput" class="input" type="password" autocomplete="off" data-i18n-placeholder="cf.syncTokenPlaceholder" placeholder="Вставьте код подключения" />
-          </div>
+        <div id="cfSyncControlsWrap">
           <label class="cf-check-row">
             <input id="cfAutoSyncCheck" type="checkbox" checked />
             <span data-i18n="cf.autoSyncLabel">Автоматически отправлять новые загрузки на сайт</span>
@@ -683,48 +611,99 @@
             <div class="zip-progress-track"><div id="cfSyncFill" class="zip-progress-fill" style="width:0%;"></div></div>
           </div>
           <div id="cfSyncMeta" class="cf-note"></div>
-          <div id="cfLocalQrWrap" class="cf-qr-card hidden">
-            <div class="cf-qr-label" data-i18n="cf.qrScanHint">Отсканируйте камерой телефона, чтобы открыть ваш сайт:</div>
-            <img id="cfLocalQrImg" class="cf-qr-img" alt="Cloudflare QR" />
-            <a id="cfLocalSiteLink" class="qr-url" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;"></a>
-          </div>
         </div>
+        <details id="cfSetupDetails" class="cf-setup-details" open>
+          <summary id="cfSetupDetailsSummary" data-i18n="cf.setupSummary">Инструкция и перенастройка подключения</summary>
+          <div class="cf-setup-body">
+            <div class="cf-intro" data-i18n="cf.intro">Бесплатный личный сайт на Cloudflare (без карты и без домена): работает везде, даже когда компьютер выключен.</div>
+            <div class="cf-step">
+              <div class="cf-step-title" data-i18n="cf.step1Title">1. Создайте свой сайт в 1 клик (~5–10 мин вместе с шагом 2)</div>
+              <div class="cf-step-hint" data-i18n-html="cf.step1Hint">Сначала загрузите архив через компьютер. Понадобятся бесплатные аккаунты <b>Cloudflare</b> и <b>GitHub</b> (или GitLab) — на экране деплоя можно отметить <b>Create private Git repository</b>, чтобы копия кода была приватной.</div>
+              <a id="cfDeployBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-full" style="text-decoration:none;margin-top:8px;" data-i18n="cf.deployBtn">Deploy to Cloudflare</a>
+              <div id="cfDeployMissing" class="cf-note hidden" data-i18n="cf.deployPending">Ссылка на кнопку появится после публикации репозитория на GitHub.</div>
+            </div>
+            <div class="cf-step">
+              <div class="cf-step-title" data-i18n="cf.step2Title">2. Заполните 4 поля в Cloudflare</div>
+              <div class="cf-copy-row">
+                <label for="cfBotTokenVal">BOT_TOKEN</label>
+                <div class="cf-input-group">
+                  <input id="cfBotTokenVal" class="input" type="password" readonly />
+                  <button id="cfToggleBotTokenBtn" class="btn" type="button" data-i18n-title="cf.toggleTokenTitle" title="Показать / скрыть" aria-pressed="false" style="padding:0 10px;display:inline-flex;align-items:center;justify-content:center;"><svg class="sf-icon icon-eye-open" viewBox="0 0 24 24"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="sf-icon icon-eye-off hidden" viewBox="0 0 24 24"><path d="M10.7 5.7A10.9 10.9 0 0 1 12 5.5c6.2 0 10 6.5 10 6.5a18.2 18.2 0 0 1-3.2 4.1"/><path d="M6.6 6.6A18.3 18.3 0 0 0 2 12s3.8 6.5 10 6.5a10.7 10.7 0 0 0 5.4-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg></button>
+                  <button id="cfCopyBotTokenBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
+                </div>
+              </div>
+              <div class="cf-copy-row">
+                <label for="cfChatIdVal">CHAT_ID</label>
+                <div class="cf-input-group">
+                  <input id="cfChatIdVal" class="input" type="text" readonly />
+                  <button id="cfCopyChatIdBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
+                </div>
+              </div>
+              <div class="cf-direct-box">
+                <div class="cf-direct-title" data-i18n="cf.step2DirectTitle">А эти 2 поля впишите сразу на странице Cloudflare:</div>
+                <ul class="cf-direct-list">
+                  <li data-i18n-html="cf.step2PhoneItem"><b>OWNER_PHONE</b> — ваш номер телефона в Telegram с <code>+</code> (например, <code>+79991234567</code>)</li>
+                  <li data-i18n-html="cf.step2TgIdItem"><b>OWNER_TG_ID</b> — только цифры вашего ID (узнать за секунду в <a href="https://t.me/userinfobot" target="_blank" rel="noopener noreferrer">@userinfobot</a>)</li>
+                </ul>
+              </div>
+              <div class="cf-step-hint" style="margin-top:8px;" data-i18n-html="cf.botStartHint">Важно: перед первым входом на сайте откройте личный чат со своим ботом в Telegram и нажмите <b>Start</b> («Запустить»).</div>
+            </div>
+            <div class="cf-step">
+              <div class="cf-step-title" data-i18n="cf.step3Title">3. Подключите сайт и синхронизируйте галерею одной кнопкой (~1–10 мин)</div>
+              <div class="cf-step-hint" data-i18n-html="cf.step3Hint">Откройте созданный сайт и войдите через Telegram. Нажмите там <b>«Телефон»</b> — увидите адрес сайта и одноразовый код подключения. Вставьте их ниже и нажмите <b>«Отправить на сайт»</b>: программа сама перенесёт галерею и превью, а оригиналы останутся в Telegram.</div>
+              <div class="cf-copy-row">
+                <label for="cfSiteUrlInput" data-i18n="cf.siteUrlLabel">Адрес вашего сайта</label>
+                <input id="cfSiteUrlInput" class="input" type="url" placeholder="https://tg-smartcloud.example.workers.dev" />
+              </div>
+              <div class="cf-copy-row">
+                <label for="cfSyncTokenInput" data-i18n="cf.syncTokenLabel">Код подключения (на сайте → «Телефон»)</label>
+                <input id="cfSyncTokenInput" class="input" type="password" autocomplete="off" data-i18n-placeholder="cf.syncTokenPlaceholder" placeholder="Вставьте код подключения" />
+              </div>
+              <div id="cfSetupSyncSlot" style="width:100%;margin-top:6px;"></div>
+            </div>
+          </div>
+        </details>
       </div>
       <div id="qrCloudInfoPane" class="hidden cf-pane">
-        <div id="cloudSyncCard" class="cf-step hidden" style="margin-top:4px;">
-          <div class="cf-step-title" data-i18n="cloud.syncTitle">Подключение программы на ПК</div>
-          <div class="cf-step-hint" data-i18n="cloud.syncDesc">Вставьте адрес сайта и код подключения в программе на компьютере (Телефон → Cloudflare), чтобы синхронизировать медиатеку.</div>
-          <div class="cf-copy-row">
-            <label for="cloudSiteUrlInput" data-i18n="cloud.siteUrlLabel">Адрес сайта</label>
-            <div class="cf-input-group">
-              <input id="cloudSiteUrlInput" class="input" type="text" readonly />
-              <button id="copyCloudUrlBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
-            </div>
-          </div>
-          <div class="cf-copy-row">
-            <label for="cloudSyncTokenInput" data-i18n="cloud.syncTokenLabel">Код подключения</label>
-            <div class="cf-input-group">
-              <input id="cloudSyncTokenInput" class="input" type="text" readonly />
-              <button id="copyCloudTokenBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap;">
-            <span id="cloudWebhookStatus" class="cf-note" style="margin-top:0;"></span>
-            <div style="display:flex;gap:6px;">
-              <button id="fixCloudWebhookBtn" class="btn" type="button" style="font-size:11.5px;padding:5px 9px;" data-i18n="cloud.fixWebhookBtn">Проверить бота</button>
-              <button id="regenCloudTokenBtn" class="btn" type="button" style="font-size:11.5px;padding:5px 9px;" data-i18n="cloud.regenTokenBtn">Новый код</button>
-            </div>
-          </div>
-        </div>
         <div id="cloudSiteQrWrap" class="cf-step cf-qr-card hidden">
           <div class="cf-qr-label" data-i18n="cloud.qrScanHint">Открыть этот сайт на телефоне (наведите камеру):</div>
           <img id="cloudSiteQrImg" class="cf-qr-img" alt="Cloudflare QR" />
         </div>
-        <div class="qr-hints-box" data-i18n-html="qr.hintsCloud">
+        <div id="cloudInfoHintsBox" class="qr-hints-box" data-i18n-html="qr.hintsCloud">
           <div><b>iPhone (Safari):</b> «Поделиться → На экран «Домой»» — откроется как полноценное приложение.</div>
           <div style="margin-top:6px;"><b>Android (Chrome):</b> «Меню → Установить приложение» или «Добавить на гл. экран».</div>
           <div style="margin-top:6px;"><b>Безопасность:</b> сайт защищён входом по номеру телефона и подтверждением в вашем Telegram-боте — посторонние по ссылке ничего не увидят.</div>
         </div>
+        <details id="cloudConnectDetails" class="cf-setup-details" open>
+          <summary data-i18n="cloud.connectSummary">Подключение компьютера (адрес и код)</summary>
+          <div class="cf-setup-body">
+            <div id="cloudSyncCard" class="cf-step hidden" style="margin-top:4px;">
+              <div class="cf-step-title" data-i18n="cloud.syncTitle">Подключение программы на ПК</div>
+              <div class="cf-step-hint" data-i18n="cloud.syncDesc">Вставьте адрес сайта и код подключения в программе на компьютере (Телефон → Cloudflare), чтобы синхронизировать медиатеку.</div>
+              <div class="cf-copy-row">
+                <label for="cloudSiteUrlInput" data-i18n="cloud.siteUrlLabel">Адрес сайта</label>
+                <div class="cf-input-group">
+                  <input id="cloudSiteUrlInput" class="input" type="text" readonly />
+                  <button id="copyCloudUrlBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
+                </div>
+              </div>
+              <div class="cf-copy-row">
+                <label for="cloudSyncTokenInput" data-i18n="cloud.syncTokenLabel">Код подключения</label>
+                <div class="cf-input-group">
+                  <input id="cloudSyncTokenInput" class="input" type="text" readonly />
+                  <button id="copyCloudTokenBtn" class="btn" type="button" data-i18n="cf.copyBtn">Копировать</button>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap;">
+                <span id="cloudWebhookStatus" class="cf-note" style="margin-top:0;"></span>
+                <div style="display:flex;gap:6px;">
+                  <button id="fixCloudWebhookBtn" class="btn" type="button" style="font-size:11.5px;padding:5px 9px;" data-i18n="cloud.fixWebhookBtn">Проверить бота</button>
+                  <button id="regenCloudTokenBtn" class="btn" type="button" style="font-size:11.5px;padding:5px 9px;" data-i18n="cloud.regenTokenBtn">Новый код</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
     </div>
   </div>
@@ -914,9 +893,9 @@
   <div id="appToast" class="app-toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/vendor/leaflet/leaflet.js?v=194"></script>
-  <script src="/i18n.js?v=76"></script>
+  <script src="/i18n.js?v=77"></script>
   <script src="/client-zip.js?v=1"></script>
-  <script src="/cloud-auth.js?v=3"></script>
-  <script src="/app.js?v=86"></script>
+  <script src="/cloud-auth.js?v=4"></script>
+  <script src="/app.js?v=87"></script>
 </body>
 </html>
