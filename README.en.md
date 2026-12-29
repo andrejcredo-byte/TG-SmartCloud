@@ -22,7 +22,7 @@
   <a href="#-quick-start">Install (Mac / Windows)</a> •
   <a href="#-2-minute-telegram-setup">Telegram Setup</a> •
   <a href="#-guides--faq">Guides &amp; FAQ</a> •
-  <a href="#-personal-site-on-cloudflare">Cloudflare</a>
+  <a href="#-tg-smartcloud-on-ios--android-via-cloudflare">iOS / Android</a>
 </p>
 
 </div>
@@ -182,9 +182,9 @@ Telegram Bot API limits: upload — **up to 50 MB** (app uses a ~47–49 MB safe
 
 ---
 
-## 🌐 Personal Site on Cloudflare
+## 📱 TG SmartCloud on iOS / Android (via Cloudflare)
 
-Access your gallery from your phone anywhere — even when your computer is turned off. No credit card, custom domain, or R2 needed (Cloudflare gives you a free `*.workers.dev` address).
+Open your gallery from your phone anywhere — even when your computer is turned off. No credit card, custom domain, or R2 needed (Cloudflare gives you a free `*.workers.dev` address).
 
 > **What you need beforehand (free):**
 > - A **Cloudflare** account (site + two free D1 databases: catalog and previews).
@@ -200,19 +200,19 @@ Access your gallery from your phone anywhere — even when your computer is turn
    - `CHAT_ID` — copy from the same window *(starts with `-100`)*;
    - `OWNER_PHONE` — your number with country code (e.g. `+15551234567`);
    - `OWNER_TG_ID` — **digits only** Telegram ID (from [@userinfobot](https://t.me/userinfobot)).
-   - All other secrets, both D1 databases (`DB` and `THUMBS_DB`), and the webhook are configured automatically.
+   - All other secrets, both D1 databases (`DB` and `THUMBS_DB`), and bot login are configured automatically.
 3. **Open your bot DM in Telegram and tap `Start`** — without it, login buttons can't be sent.
 4. Open your `*.workers.dev` site → sign in with your phone number and confirm in Telegram → click **Connect Computer (Connection Code)** *(if the library is no longer empty, open the site on desktop and click **Phone** in the top bar)*.
 5. Paste the site URL and code into the **Phone** window on your PC → **Send to Site**.
    - The app transfers **only metadata and `400px` previews** (originals are already in Telegram) and shows a **QR code** for your site. Tapping a photo smoothly loads the full original from Telegram on top (up to 20 MB).
    - On your phone: **Share → Add to Home Screen** for full-screen mode.
 
-> **Two-way sync & >50 MB videos:** upload large archives from your PC. Your site then runs autonomously — phone changes (favorites, tags, albums, 24h Trash, phone uploads) auto-back up to **`Backup`** (`tg_cloud_phone_backup_*.json.gz`) and sync back to your PC when it runs.  
-> **Error `409`:** Telegram doesn't allow one bot to receive login buttons (`webhook`) and poll >50 MB desktop sorting (`getUpdates`) simultaneously. Click **Switch to PC & sort** — when done, the app restores the webhook automatically *(if it doesn't, open the cloud site once)*.
+> **Keeping phone and computer in sync:** upload large archives from your PC. Your site then runs without your computer — everything you do on your phone (favorites, tags, albums, 24h Trash, new photos) auto-saves to the **`Backup`** topic (`tg_cloud_phone_backup_*.json.gz`) and pulls into your PC app next time it runs.  
+> **Sorting videos >50 MB on your computer:** Telegram doesn't allow one bot to send website login buttons and sort large videos on your PC at the same time (error `409`). Click **Switch to PC & sort** — when done, the app restores site login automatically *(if it doesn't, open the cloud site once)*.
 
 ### Free Tier Limits
 - **Storage:** two `500 MB` D1 databases (`DB` and `THUMBS_DB`). Previews are compressed to `400px` JPEG (`15–25 KB`, max `42 KB`), fitting **~10,000–15,000 photos**; beyond that, remaining previews load straight from Telegram.
-- **Reads:** `5M rows/day` (indexed and cached).
+- **Reads:** `5M rows/day` (fast browsing with minimal quota usage).
 - **Writes:** `100k rows/day`. Initial sync of **10,000 photos** ≈ `80,000` writes (rows + indexes) + `10,000` (previews). If your archive is larger, progress is saved locally — click **Resume Sync** the next day.
 
 ### Privacy
