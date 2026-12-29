@@ -290,6 +290,16 @@
           </div>
         </div>
         <div class="more-menu-sep"></div>
+        <div id="mobileBackupStatus" class="mobile-backup-status" data-i18n="backup.shortNone">Бэкап: ещё не создан</div>
+        <button id="menuBackupCacheBtn" class="more-menu-item">
+          <span data-i18n="mobile.backupCache">Бэкап и кэш</span>
+          <svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
+        </button>
+        <button id="menuLogoutBtn" class="more-menu-item hidden" style="color:#ff8a80;">
+          <span data-i18n="nav.signOut">Выйти</span>
+          <svg class="sf-icon" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
+        </button>
+        <div class="more-menu-sep"></div>
         <div class="mobile-lang-row">
           <span style="font-size:12.5px;color:var(--muted);" data-i18n="mobile.language">Язык</span>
           <div class="lang-segmented" role="group" aria-label="Language">
@@ -297,21 +307,6 @@
             <button type="button" data-lang-btn="en">EN</button>
           </div>
         </div>
-        <div class="more-menu-sep"></div>
-        <div id="mobileBackupStatus" class="mobile-backup-status" data-i18n="backup.shortNone">Бэкап: ещё не создан</div>
-        <button id="menuBackupCacheBtn" class="more-menu-item">
-          <span data-i18n="mobile.backupCache">Бэкап и кэш</span>
-          <svg class="sf-icon" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
-        </button>
-        <button id="menuRefreshBtn" class="more-menu-item">
-          <span data-i18n="mobile.refresh">Обновить медиатеку</span>
-          <svg class="sf-icon" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3.5v4h-4M5.5 20.5v-4h4"/></svg>
-        </button>
-        <button id="menuLogoutBtn" class="more-menu-item hidden" style="color:#ff8a80;">
-          <span data-i18n="nav.signOut">Выйти</span>
-          <svg class="sf-icon" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
-        </button>
-        <div class="more-menu-sep"></div>
         <a class="more-menu-item" href="https://t.me/gdeandrey" target="_blank" rel="noopener noreferrer">
           <span data-i18n="common.feedback">Обратная связь</span>
           <svg class="sf-icon" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
@@ -693,7 +688,6 @@
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap;">
                 <span id="cloudWebhookStatus" class="cf-note" style="margin-top:0;"></span>
                 <div style="display:flex;gap:6px;">
-                  <button id="fixCloudWebhookBtn" class="btn" type="button" style="font-size:11.5px;padding:5px 9px;" data-i18n="cloud.fixWebhookBtn">Проверить бота</button>
                   <button id="regenCloudTokenBtn" class="btn" type="button" style="font-size:11.5px;padding:5px 9px;" data-i18n="cloud.regenTokenBtn">Новый код</button>
                 </div>
               </div>
@@ -841,16 +835,6 @@
       <div id="storyStage" class="story-stage">
         <button id="storyPrevBtn" class="lightbox-nav prev" data-i18n-title="story.prevTitle" title="Назад"><svg class="sf-icon sf-icon-lg" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
         <img id="storyImage" src="" alt="" />
-        <video id="storyVideo" class="hidden" playsinline webkit-playsinline controls></video>
-        <div id="storyTgOverlay" class="lb-tg-overlay hidden">
-          <div class="lb-tg-card">
-            <div id="storyTgOverlayText" class="lb-tg-text" data-i18n="lb.over20Overlay">Видео больше 20 МБ — откройте оригинал в Telegram</div>
-            <a id="storyTgOverlayLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="text-decoration:none;">
-              <svg class="sf-icon" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
-              <span data-i18n="tg.openShort">Открыть в Telegram</span>
-            </a>
-          </div>
-        </div>
         <button id="storyNextBtn" class="lightbox-nav next" data-i18n-title="story.nextTitle" title="Вперёд"><svg class="sf-icon sf-icon-lg" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
       </div>
     </div>
@@ -889,9 +873,9 @@
   <div id="appToast" class="app-toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/vendor/leaflet/leaflet.js?v=194"></script>
-  <script src="/i18n.js?v=79"></script>
+  <script src="/i18n.js?v=80"></script>
   <script src="/client-zip.js?v=1"></script>
-  <script src="/cloud-auth.js?v=4"></script>
-  <script src="/app.js?v=91"></script>
+  <script src="/cloud-auth.js?v=5"></script>
+  <script src="/app.js?v=92"></script>
 </body>
 </html>

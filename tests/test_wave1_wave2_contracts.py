@@ -736,7 +736,7 @@ assert.equal(wu, 1, "expected lazy trash purge waitUntil to fire on /api/trash")
         self.assertIn("window.location.reload()", auth_js)
         # cloud/public must be synced with web/.
         self.assertEqual(auth_js, pub_auth_js)
-        self.assertIn("/cloud-auth.js?v=4", pub_index)
+        self.assertRegex(pub_index, r"/cloud-auth\.js\?v=\d+")
 
     def test_ux_packages_abc_dom_ids_heavy_url_and_qr_matrix_parity(self) -> None:
         import urllib.parse

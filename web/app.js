@@ -1394,15 +1394,6 @@ function closeStoryViewer(opts = {}) {
   if (wasOpen && opts && opts.fromTouch) {
     state.suppressClickUntil = Math.max(state.suppressClickUntil, Date.now() + 450);
   }
-  const vid = $("storyVideo");
-  if (vid) {
-    vid.pause();
-    vid.onended = null;
-    if (vid.hasAttribute("src")) {
-      vid.removeAttribute("src");
-      vid.load();
-    }
-  }
   const backdrop = $("storyBackdrop");
   if (backdrop) backdrop.style.backgroundImage = "none";
   const card = $("storyCard");
@@ -1493,96 +1484,23 @@ function renderStorySlide(transition = "") {
 
   const card = $("storyCard");
   const img = $("storyImage");
-  const vid = $("storyVideo");
-  const storyTgOverlay = $("storyTgOverlay");
-  vid.pause();
-  vid.onended = null;
-  vid.onloadeddata = null;
-  vid.oncanplay = null;
-  vid.style.aspectRatio = "";
-  if (vid.hasAttribute("src")) {
-    vid.removeAttribute("src");
-    vid.load();
-  }
-  if (storyTgOverlay) storyTgOverlay.classList.add("hidden");
 
   state.story.elapsedMs = 0;
   state.story.lastTick = performance.now();
 
   const mySlideToken = (state.story._slideToken = (state.story._slideToken || 0) + 1);
-  const isPlayableVideo = item.media_type === "video" && !isTelegramOnly(item);
-  if (isPlayableVideo) {
-    // Keep crisp thumbnail visible until first video frame is decoded so iOS never flashes
-    // a tiny black horizontal box before snapping to vertical portrait dimensions.
-    img.src = thumbUrl;
-    img.classList.remove("hidden");
-    vid.classList.add("hidden");
-    if (item.width && item.height) {
-      vid.style.aspectRatio = `${item.width} / ${item.height}`;
-    }
-    vid.poster = thumbUrl;
-    vid.muted = false;
-    const revealVideo = () => {
+  img.classList.remove("hidden");
+  img.src = thumbUrl;
+  if (!isTelegramOnly(item)) {
+    const fullUrl = `/api/items/${item.id}/stream`;
+    const hiImg = new Image();
+    hiImg.onload = () => {
       if (state.story._slideToken !== mySlideToken || !state.story.open) return;
-      img.classList.add("hidden");
-      vid.classList.remove("hidden");
+      if (!hiImg.naturalWidth) return;
+      img.src = fullUrl;
     };
-    vid.onloadeddata = revealVideo;
-    vid.oncanplay = revealVideo;
-    vid.onerror = () => {
-      if (state.story._slideToken !== mySlideToken) return;
-      vid.pause();
-      vid.classList.add("hidden");
-      img.classList.remove("hidden");
-      img.src = thumbUrl;
-      if (storyTgOverlay) {
-        const tgUrl = getTelegramMessageUrl(item);
-        $("storyTgOverlayText").textContent = t("story.videoPlayErr");
-        if (tgUrl) {
-          $("storyTgOverlayLink").href = tgUrl;
-          $("storyTgOverlayLink").classList.remove("hidden");
-        } else {
-          $("storyTgOverlayLink").classList.add("hidden");
-        }
-        storyTgOverlay.classList.remove("hidden");
-      }
-    };
-    vid.preload = "auto";
-    vid.src = `/api/items/${item.id}/stream`;
-    if (!state.story.paused && !state.story.holdPaused) {
-      vid.play().catch(() => {
-        if (state.story._slideToken !== mySlideToken) return;
-        // Autoplay with sound blocked on iOS/Chrome: retry muted so playback still starts smoothly
-        vid.muted = true;
-        vid.play().catch(() => {});
-      });
-    }
-    vid.onended = () => nextStorySlide();
-  } else {
-    vid.classList.add("hidden");
-    img.classList.remove("hidden");
-    img.src = thumbUrl;
-    if (item.media_type === "video" && isTelegramOnly(item) && storyTgOverlay) {
-      const tgUrl = getTelegramMessageUrl(item);
-      $("storyTgOverlayText").textContent = t("story.videoOver20", { size: formatBytes(item.file_size) });
-      if (tgUrl) {
-        $("storyTgOverlayLink").href = tgUrl;
-        $("storyTgOverlayLink").classList.remove("hidden");
-      } else {
-        $("storyTgOverlayLink").classList.add("hidden");
-      }
-      storyTgOverlay.classList.remove("hidden");
-    } else if (item.media_type === "photo" && !isTelegramOnly(item)) {
-      const fullUrl = `/api/items/${item.id}/stream`;
-      const hiImg = new Image();
-      hiImg.onload = () => {
-        if (state.story._slideToken !== mySlideToken || !state.story.open) return;
-        if (!hiImg.naturalWidth) return;
-        img.src = fullUrl;
-      };
-      hiImg.onerror = () => {};
-      hiImg.src = fullUrl;
-    }
+    hiImg.onerror = () => {};
+    hiImg.src = fullUrl;
   }
 
   if (transition === "open") {
@@ -1592,9 +1510,9 @@ function renderStorySlide(transition = "") {
   } else if (transition === "group-prev") {
     triggerStoryAnimation(card, "story-anim-group-prev");
   } else if (transition === "slide-next") {
-    triggerStoryAnimation(img.classList.contains("hidden") ? vid : img, "story-anim-slide-next");
+    triggerStoryAnimation(img, "story-anim-slide-next");
   } else if (transition === "slide-prev") {
-    triggerStoryAnimation(img.classList.contains("hidden") ? vid : img, "story-anim-slide-prev");
+    triggerStoryAnimation(img, "story-anim-slide-prev");
   }
 
   preloadNextStoryThumb();
@@ -1684,11 +1602,7 @@ function bindStoryGestures() {
 
   const isInteractiveTarget = (target, clientY) => {
     if (!target) return false;
-    if (target.closest(".story-header, .story-actions, button, a, #storyTgOverlay")) return true;
-    const vid = $("storyVideo");
-    // Let ALL taps on the video reach native Play/Pause & controls (on iOS Safari Pause sits in the center!)
-    if (vid && !vid.classList.contains("hidden") && target.closest("#storyVideo")) return true;
-    return false;
+    return Boolean(target.closest(".story-header, .story-actions, button, a"));
   };
 
   const clearHold = () => {
@@ -1696,8 +1610,6 @@ function bindStoryGestures() {
     if (state.story.holdPaused) {
       state.story.holdPaused = false;
       state.story.lastTick = performance.now();
-      const vid = $("storyVideo");
-      if (vid && !vid.classList.contains("hidden") && !state.story.paused) vid.play().catch(() => {});
     }
   };
 
@@ -1721,8 +1633,6 @@ function bindStoryGestures() {
       if (!active || swipingDown) return;
       didHold = true;
       state.story.holdPaused = true;
-      const vid = $("storyVideo");
-      if (vid && !vid.classList.contains("hidden")) vid.pause();
     }, 200);
   }, { passive: true });
 
@@ -1813,11 +1723,6 @@ function bindStoryGestures() {
 function toggleStoryPause() {
   state.story.paused = !state.story.paused;
   state.story.lastTick = performance.now();
-  const vid = $("storyVideo");
-  if (vid && !vid.classList.contains("hidden")) {
-    if (state.story.paused) vid.pause();
-    else vid.play().catch(() => {});
-  }
   updateStoryPauseIcon();
 }
 
@@ -6183,7 +6088,6 @@ function bindEvents() {
       if (state.search) { state.search = ""; loadCurrentScreen(); }
     }
   };
-  $("menuRefreshBtn").onclick = async () => { $("mobileMoreMenu").classList.add("hidden"); await refreshStatus(); };
   document.querySelectorAll(".cols-segmented button").forEach((b) => {
     b.onclick = () => { state.mobileCols = Number(b.dataset.cols); safeLocalSet("tg_mobile_cols", String(state.mobileCols)); applyGridPrefs(); $("mobileMoreMenu").classList.add("hidden"); };
   });

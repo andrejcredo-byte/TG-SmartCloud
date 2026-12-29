@@ -92,7 +92,6 @@
       "mobile.colsSmall": "Мелко",
       "mobile.language": "Язык",
       "mobile.backupCache": "Бэкап и кэш",
-      "mobile.refresh": "Обновить медиатеку",
       "mobile.newAlbumBtn": "+ Альбом",
       "mobile.firstAlbumBtn": "Создать первый альбом",
       "mobile.albumPlaceholder": "Альбом",
@@ -347,7 +346,6 @@
       "cloud.tokenRegened": "Создан новый код — обновите его на компьютере",
       "cloud.regenTokenBtn": "Новый код",
       "cloud.regenConfirm": "Старый код перестанет работать на ПК. Создать новый код?",
-      "cloud.fixWebhookBtn": "Проверить бота",
       "cloud.webhookOk": "✅ Бот для входа подключён",
       "cloud.webhookErr": "⚠️ Не удалось подключить бота",
       "cloud.qrScanHint": "Открыть этот сайт на телефоне (наведите камеру):",
@@ -411,8 +409,6 @@
       "story.nextTitle": "Вперёд",
       "story.sub": "{date} • {idx} из {total}{years}",
       "story.yearCounter": " • {cur}/{all} г.",
-      "story.videoPlayErr": "Браузер не смог воспроизвести видео — откройте оригинал в Telegram:",
-      "story.videoOver20": "Видео {size} больше 20 МБ. Откройте оригинал в Telegram:",
 
       // Empty states
       "empty.title": "Здесь пока пусто",
@@ -625,7 +621,6 @@
       "mobile.colsSmall": "Small",
       "mobile.language": "Language",
       "mobile.backupCache": "Backup & Cache",
-      "mobile.refresh": "Refresh library",
       "mobile.newAlbumBtn": "+ Album",
       "mobile.firstAlbumBtn": "Create your first album",
       "mobile.albumPlaceholder": "Album",
@@ -880,7 +875,6 @@
       "cloud.tokenRegened": "New code created — update it in your desktop app",
       "cloud.regenTokenBtn": "New Code",
       "cloud.regenConfirm": "The previous code will stop working on your PC. Generate a new code?",
-      "cloud.fixWebhookBtn": "Check Bot",
       "cloud.webhookOk": "✅ Login bot connected",
       "cloud.webhookErr": "⚠️ Could not connect bot",
       "cloud.qrScanHint": "Open this site on your phone (point your camera):",
@@ -944,8 +938,6 @@
       "story.nextTitle": "Next",
       "story.sub": "{date} • {idx} of {total}{years}",
       "story.yearCounter": " • {cur}/{all} yr",
-      "story.videoPlayErr": "Browser could not play this video — open the original in Telegram:",
-      "story.videoOver20": "Video ({size}) is over 20 MB. Open the original in Telegram:",
 
       // Empty states
       "empty.title": "Nothing here yet",

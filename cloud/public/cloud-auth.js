@@ -200,6 +200,14 @@ async function loadCloudInfoCard(fallbackUrl) {
       qrWrap.classList.add("hidden");
     }
   }
+  const hintsBox = $("cloudInfoHintsBox");
+  if (hintsBox) {
+    const isStandalonePwa = Boolean(
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
+      || window.navigator.standalone === true
+    );
+    hintsBox.classList.toggle("hidden", isStandalonePwa);
+  }
   const connectDetails = $("cloudConnectDetails");
   if (connectDetails) {
     const hasItems = Number(typeof state !== "undefined" && state ? (state.totalItems || (state.items && state.items.length) || 0) : 0) > 0;
@@ -217,17 +225,6 @@ async function loadCloudInfoCard(fallbackUrl) {
         showToast(t("cloud.tokenRegened"));
       } catch (e) {
         showToast((e && e.message) || "Error", 4500);
-      }
-    };
-  }
-  const whBtn = $("fixCloudWebhookBtn");
-  if (whBtn) {
-    whBtn.onclick = async () => {
-      try {
-        const d = await api("/api/cloud/webhook", { method: "POST" });
-        if (whEl) whEl.textContent = d && d.ok ? t("cloud.webhookOk") : t("cloud.webhookErr");
-      } catch (e) {
-        if (whEl) whEl.textContent = (e && e.message) || t("cloud.webhookErr");
       }
     };
   }
