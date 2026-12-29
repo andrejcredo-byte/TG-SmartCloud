@@ -720,7 +720,6 @@ function updateToolsAndLocalUI(data) {
   if ($("menuLogoutBtn")) $("menuLogoutBtn").classList.toggle("hidden", !state.cloudMode);
   if ($("openQrBtn")) $("openQrBtn").title = state.cloudMode ? t("topbar.phoneTitleCloud") : t("topbar.phoneTitle");
   if ($("qrModalTitle")) $("qrModalTitle").textContent = state.cloudMode ? t("qr.titleCloud") : t("qr.title");
-  if ($("menuQrBtnLabel")) $("menuQrBtnLabel").textContent = state.cloudMode ? t("mobile.phoneBtn") : t("mobile.phoneBtnLocal");
   if ($("backupFooterStatus")) $("backupFooterStatus").classList.remove("hidden");
   if ($("mobileBackupStatus")) $("mobileBackupStatus").classList.remove("hidden");
   if ($("menuBackupCacheBtn")) $("menuBackupCacheBtn").classList.remove("hidden");
@@ -6125,13 +6124,6 @@ function bindEvents() {
   };
   $("logoutBtn").onclick = runLogout;
   if ($("menuLogoutBtn")) $("menuLogoutBtn").onclick = runLogout;
-  if ($("menuQrBtn")) {
-    $("menuQrBtn").onclick = () => {
-      if ($("mobileMoreMenu")) $("mobileMoreMenu").classList.add("hidden");
-      updateQrModalView();
-      $("qrModal").classList.remove("hidden");
-    };
-  }
   if (typeof bindCloudAuthEvents === "function") bindCloudAuthEvents();
 
   if ($("dismissInstallWarningBtn")) {
