@@ -1442,9 +1442,14 @@ function preloadNextStoryThumb() {
     const ng = state.memoryGroups[state.story.groupIdx + 1];
     if (ng && ng.items.length) nextItem = ng.items[0];
   }
-  if (nextItem && nextItem.thumb_path) {
+  if (!nextItem) return;
+  if (nextItem.thumb_path) {
     const pre = new Image();
     pre.src = `/api/thumbs/${encodeURIComponent(nextItem.thumb_path)}`;
+  }
+  if (nextItem.media_type === "photo" && !isTelegramOnly(nextItem)) {
+    const preFull = new Image();
+    preFull.src = `/api/items/${nextItem.id}/stream`;
   }
 }
 
@@ -1505,6 +1510,7 @@ function renderStorySlide(transition = "") {
   state.story.elapsedMs = 0;
   state.story.lastTick = performance.now();
 
+  const mySlideToken = (state.story._slideToken = (state.story._slideToken || 0) + 1);
   const isPlayableVideo = item.media_type === "video" && !isTelegramOnly(item);
   if (isPlayableVideo) {
     // Keep crisp thumbnail visible until first video frame is decoded so iOS never flashes
@@ -1517,7 +1523,6 @@ function renderStorySlide(transition = "") {
     }
     vid.poster = thumbUrl;
     vid.muted = false;
-    const mySlideToken = (state.story._slideToken = (state.story._slideToken || 0) + 1);
     const revealVideo = () => {
       if (state.story._slideToken !== mySlideToken || !state.story.open) return;
       img.classList.add("hidden");
@@ -1568,6 +1573,16 @@ function renderStorySlide(transition = "") {
         $("storyTgOverlayLink").classList.add("hidden");
       }
       storyTgOverlay.classList.remove("hidden");
+    } else if (item.media_type === "photo" && !isTelegramOnly(item)) {
+      const fullUrl = `/api/items/${item.id}/stream`;
+      const hiImg = new Image();
+      hiImg.onload = () => {
+        if (state.story._slideToken !== mySlideToken || !state.story.open) return;
+        if (!hiImg.naturalWidth) return;
+        img.src = fullUrl;
+      };
+      hiImg.onerror = () => {};
+      hiImg.src = fullUrl;
     }
   }
 
