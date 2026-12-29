@@ -6274,7 +6274,7 @@ function bindEvents() {
       const btn = $("pickFilesBtn");
       const prevText = btn.textContent;
       btn.disabled = true;
-      btn.textContent = t("upload.pickingBtn");
+      btn.textContent = t("upload.pickingFilesBtn");
       try {
         const res = await api("/api/pick-files", { method: "POST" });
         if (res && !res.cancelled && Array.isArray(res.paths)) {
