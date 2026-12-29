@@ -522,7 +522,7 @@ async function invalidateCache(db, keys = null) {
       return;
     }
     await db.prepare(
-      "DELETE FROM cache_kv WHERE k IN ('stats', 'topics', 'albums', 'albums_v2', 'years', 'places', 'places_v2') OR k LIKE 'memories:%' OR k LIKE 'similar:%' OR k LIKE 'similar_v2:%'"
+      "DELETE FROM cache_kv WHERE k IN ('stats', 'topics', 'albums', 'albums_v2', 'years', 'places', 'places_v2') OR k LIKE 'memories:%' OR k LIKE 'memories_v2:%' OR k LIKE 'similar:%' OR k LIKE 'similar_v2:%'"
     ).run();
   } catch (_) {}
 }
@@ -1581,7 +1581,7 @@ export async function onRequest(context) {
       const isLeapYear = curYear % 4 === 0 && (curYear % 100 !== 0 || curYear % 400 === 0);
       const includeFeb29 = mm === "02" && dd === "28" && !isLeapYear;
       const curYearStart = `${curYear}-01-01`;
-      const items = await getCachedOrCompute(env.DB, `memories:${curYear}-${md}`, 21600, async () => {
+      const items = await getCachedOrCompute(env.DB, `memories_v2:${curYear}-${md}`, 21600, async () => {
         const mdClause = includeFeb29 ? "i.month_day IN ('02-28', '02-29')" : "i.month_day = ?";
         const bindArgs = includeFeb29 ? [curYear, curYearStart] : [curYear, md, curYearStart];
         const { results } = await env.DB.prepare(
@@ -1589,6 +1589,7 @@ export async function onRequest(context) {
            FROM items i
            LEFT JOIN topics t ON t.topic_id = i.topic_id
            WHERE i.deleted_at IS NULL
+             AND i.media_type = 'photo'
              AND i.is_live_video = 0
              AND i.is_screenshot = 0
              AND ${mdClause}

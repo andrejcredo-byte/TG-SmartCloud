@@ -346,6 +346,17 @@ class TestStressHardening(ChaosE2ETestBase):
                 "taken_at": "2024-02-29T15:30:00",
             }
         )
+        # Videos must be excluded from "On This Day" memories
+        db.upsert_item(
+            {
+                "msg_id": 6002,
+                "topic_id": 30,
+                "filename": "LEAP_DAY_BIG.MOV",
+                "media_type": "video",
+                "file_size": 30 * 1024 * 1024,
+                "taken_at": "2024-02-29T16:00:00",
+            }
+        )
 
         # Feb 29 photo shows on Feb 28 in non-leap year 2025, NOT on Feb 28 in leap year 2028, and YES on Feb 29 2028
         mem_2025_feb28 = db.get_memories(datetime(2025, 2, 28, 12, 0, 0))

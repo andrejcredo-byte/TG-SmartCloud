@@ -1291,7 +1291,7 @@ function renderYearsBar() {
 async function loadMemories() {
   try {
     const data = await api("/api/memories");
-    state.memories = data.items || [];
+    state.memories = (data.items || []).filter((m) => m.media_type === "photo");
     renderMemories();
   } catch (_) {}
 }

@@ -1032,6 +1032,7 @@ def get_memories(now_dt: Optional[datetime] = None) -> List[Dict[str, Any]]:
             WHERE i.deleted_at IS NULL
               AND {md_clause}
               AND CAST(substr(i.taken_at, 1, 4) AS INTEGER) < ?
+              AND i.media_type = 'photo'
               AND i.is_screenshot = 0
               AND i.id NOT IN (SELECT live_video_id FROM items WHERE live_video_id IS NOT NULL AND deleted_at IS NULL)
             ORDER BY i.taken_at DESC
