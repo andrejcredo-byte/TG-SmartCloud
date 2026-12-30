@@ -95,14 +95,16 @@ Download [**`TG-SmartCloud.zip`**](https://github.com/andrejcredo-byte/TG-SmartC
 
 ## 🤖 2-Minute Telegram Setup
 
-1. Open **[@BotFather](https://t.me/BotFather)** → send `/newbot` → pick a name and username ending in `bot` → **copy the token**.
-2. Create a **new private group** (e.g. `TG SmartCloud`) and add **`@your_bot`** right away.
-3. In group settings, turn on **Topics** *(strictly before sending the first message!)*.
-4. Send any message in the `General` topic (e.g. `1`).
-5. Under **Administrators**, add **`@your_bot`** with:
+1. Open **[@BotFather](https://t.me/BotFather)** → send `/newbot` → enter any display **name** (e.g. `My Photos`) and a unique Latin **username** ending in `bot` (e.g. `alex_photos_2026_bot`) → **copy the token**.
+2. Paste the token into **TG SmartCloud** and click **Next →** *(the app detects your exact `@username` automatically)*.
+3. Create a **new private group** (not a channel, e.g. `My Cloud`).
+4. In group settings, turn on **Topics** *(strictly before the first message!)*.
+5. Add your bot to the group *(copy its exact `@username` right from the setup screen and paste it into member search)*.
+6. Send any message in the `General` topic (e.g. `Hi`).
+7. Under **Administrators**, select your bot and enable 2 permissions:
    - ✅ **Manage Topics**
    - ✅ **Delete Messages**
-6. Paste the token into **TG SmartCloud** and click **Connect bot and open gallery**.
+8. Click **Check & open gallery**.
 
 > **Error 400 when reconnecting?** Telegram only keeps bot updates for 24 hours — send any message in any topic (e.g. `General`) and connect again.
 

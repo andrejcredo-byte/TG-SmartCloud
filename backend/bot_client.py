@@ -617,6 +617,27 @@ class TGBotManager:
             "forum_title": cfg.get("forum_title", "TG SmartCloud"),
         }
 
+    async def check_bot_token(self, token: str) -> Dict[str, Any]:
+        """Validate a BotFather token via getMe without changing active state or config."""
+        token = (token or "").strip()
+        if not token:
+            raise RuntimeError(bt("err_token_empty"))
+        try:
+            me = _require_dict_result(await self._call(token, "getMe", timeout=15.0), "id")
+        except RuntimeError as e:
+            low = str(e).lower()
+            if "unauthorized" in low or "not found" in low:
+                raise RuntimeError(bt("err_token_invalid")) from None
+            raise
+        username = str(me.get("username") or "").strip().lstrip("@")
+        first_name = str(me.get("first_name") or "").strip()
+        return {
+            "ok": True,
+            "bot_id": int(me["id"]),
+            "bot_username": username,
+            "bot_first_name": first_name,
+        }
+
     async def connect_bot(
         self,
         token: str,

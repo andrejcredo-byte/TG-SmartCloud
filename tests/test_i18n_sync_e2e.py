@@ -227,6 +227,22 @@ class TestI18nErrorMatrixAndAudit(ChaosE2ETestBase):
 
         for lang in ("en", "ru"):
             hdr = {"X-Lang": lang}
+            # 1a-pre) /api/auth/bot-check: empty, invalid, and valid getMe
+            r_chk_empty = client.post("/api/auth/bot-check", json={"bot_token": ""}, headers=hdr)
+            self.assertEqual(r_chk_empty.status_code, 400)
+            _check_msg(lang, r_chk_empty.json()["detail"], "bot-check empty token")
+
+            r_chk_inv = client.post("/api/auth/bot-check", json={"bot_token": "999999:AAInvalidToken123456"}, headers=hdr)
+            self.assertEqual(r_chk_inv.status_code, 400)
+            _check_msg(lang, r_chk_inv.json()["detail"], "bot-check invalid token")
+
+            r_chk_ok = client.post("/api/auth/bot-check", json={"bot_token": self.token1}, headers=hdr)
+            self.assertEqual(r_chk_ok.status_code, 200, r_chk_ok.text)
+            chk_body = r_chk_ok.json()
+            self.assertTrue(chk_body.get("ok"))
+            self.assertEqual(chk_body.get("bot_id"), 111111)
+            self.assertTrue(bool(chk_body.get("bot_username")))
+
             # 1a) Empty token
             r = client.post("/api/auth/bot-connect", json={"bot_token": ""}, headers=hdr)
             self.assertEqual(r.status_code, 400)
@@ -520,6 +536,7 @@ class TestI18nErrorMatrixAndAudit(ChaosE2ETestBase):
 
             # 2f) Local-only 403 from phone IP on ALL admin endpoints
             admin_calls = [
+                ("POST", "/api/auth/bot-check", {"json": {"bot_token": "x"}}),
                 ("POST", "/api/auth/bot-connect", {"json": {"bot_token": "x"}}),
                 ("POST", "/api/auth/logout", {}),
                 ("POST", "/api/open-folder", {"json": {"folder": "inbox"}}),

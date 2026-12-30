@@ -393,6 +393,7 @@ async def csrf_origin_guard(request: Request, call_next):
 
 
 _LOCAL_ONLY_EXACT_PATHS = {
+    "/api/auth/bot-check",
     "/api/auth/bot-connect",
     "/api/auth/logout",
     "/api/pick-folder",
@@ -424,6 +425,10 @@ def _require_local_request(request: Request, action_key: str = "action_default")
             status_code=403,
             detail=bt("local_only", action=bt(action_key)),
         )
+
+
+class BotTokenCheckPayload(BaseModel):
+    bot_token: str
 
 
 class BotConnectPayload(BaseModel):
@@ -517,6 +522,18 @@ async def api_status(request: Request) -> Dict[str, Any]:
         "cloud_url": cloud_url,
         "cloud_configured": cloud_configured,
     }
+
+
+@app.post("/api/auth/bot-check")
+async def api_bot_check(payload: BotTokenCheckPayload, request: Request) -> Dict[str, Any]:
+    _require_local_request(request, "action_connect")
+    try:
+        return await bot_manager.check_bot_token(payload.bot_token)
+    except Exception as e:
+        detail = redact_token(str(e), payload.bot_token).strip()
+        if not detail:
+            detail = bt("err_bot_connect_fallback")
+        raise HTTPException(status_code=400, detail=detail)
 
 
 @app.post("/api/auth/bot-connect")

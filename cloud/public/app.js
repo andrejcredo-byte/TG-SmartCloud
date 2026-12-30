@@ -6020,6 +6020,185 @@ function bindEvents() {
   window.addEventListener("touchmove", scheduleScrollDateUpdate, { passive: true });
   window.addEventListener("resize", scheduleScrollDateUpdate, { passive: true });
 
+  let authCheckedToken = "";
+  let authCheckedBotUsername = "";
+
+  const applyAuthBotUsername = (username) => {
+    const clean = String(username || "").trim().replace(/^@+/, "");
+    authCheckedBotUsername = clean;
+    const label = clean ? `@${clean}` : t("auth.botPlaceholder");
+    if ($("authBotUsernameStep3")) $("authBotUsernameStep3").textContent = label;
+    if ($("authBotUsernameStep5")) $("authBotUsernameStep5").textContent = label;
+    if ($("authBotCopyPill")) $("authBotCopyPill").classList.remove("copied");
+    if ($("copyBotUsernameBtn")) {
+      $("copyBotUsernameBtn").classList.toggle("hidden", !clean);
+      const lbl = $("copyBotUsernameLabel");
+      if (lbl) lbl.textContent = t("auth.copyBtn");
+    }
+  };
+
+  const setAuthWizardStep = (step) => {
+    const isStep2 = step === 2;
+    if ($("authStep1Pane")) $("authStep1Pane").classList.toggle("hidden", isStep2);
+    if ($("authStep2Pane")) $("authStep2Pane").classList.toggle("hidden", !isStep2);
+    const pill1 = $("authStepPill1");
+    const pill1Num = $("authStepPill1Num");
+    const pill2 = $("authStepPill2");
+    if (pill1) {
+      pill1.classList.toggle("active", !isStep2);
+      pill1.classList.toggle("done", isStep2);
+    }
+    if (pill1Num) pill1Num.textContent = isStep2 ? "✓" : "1";
+    if (pill2) pill2.classList.toggle("active", isStep2);
+  };
+
+  const openSwitchGroupModal = (res, payload) => {
+    state.pendingConnect = payload;
+    const modal = $("switchGroupModal");
+    const keepBtn = $("switchGroupKeepBtn");
+    const resetBtn = $("switchGroupResetBtn");
+    if (res.different_chat) {
+      $("switchGroupTitle").textContent = t("switch.titleGroup");
+      $("switchGroupDesc").innerHTML = t("switch.descGroup", {
+        chat: escapeHtml(res.chat_title),
+        count: Number(res.existing_items || 0),
+      });
+      if (keepBtn) keepBtn.classList.add("hidden");
+      if (resetBtn) resetBtn.textContent = t("switch.resetGroupBtn");
+    } else if (res.different_bot) {
+      $("switchGroupTitle").textContent = t("switch.titleBot");
+      $("switchGroupDesc").innerHTML = t("switch.descBot", {
+        bot: escapeHtml(res.bot_username),
+        chat: escapeHtml(res.chat_title),
+        count: Number(res.existing_items || 0),
+      });
+      if (keepBtn) keepBtn.classList.remove("hidden");
+      if (resetBtn) resetBtn.textContent = t("switch.resetBotBtn");
+    }
+    if (modal) modal.classList.remove("hidden");
+  };
+
+  const runBotTokenCheck = async () => {
+    const bot_token = ($("botTokenInput")?.value || "").trim();
+    $("authError").classList.add("hidden");
+    if (!bot_token) {
+      $("authError").textContent = t("auth.tokenRequired");
+      $("authError").classList.remove("hidden");
+      return;
+    }
+    const btn = $("checkBotTokenBtn");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = t("auth.checkingToken");
+    }
+    try {
+      const res = await api("/api/auth/bot-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bot_token }),
+      });
+      authCheckedToken = bot_token;
+      applyAuthBotUsername(res?.bot_username || "");
+    } catch (e) {
+      $("authError").textContent = e.message || t("auth.connectFailed");
+      $("authError").classList.remove("hidden");
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = t("auth.nextBtn");
+      }
+      return;
+    }
+
+    // Smart step: if the group & bot rights are already ready, enter gallery immediately without Step 2.
+    try {
+      const connected = await api("/api/auth/bot-connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bot_token, chat_id: null, reset_local_db: false, force_new_bot: false }),
+      });
+      if (connected && connected.needs_confirmation) {
+        openSwitchGroupModal(connected, { bot_token, chat_id: null, reset_local_db: false, force_new_bot: false });
+        return;
+      }
+      if ($("switchGroupModal")) $("switchGroupModal").classList.add("hidden");
+      state.pendingConnect = null;
+      await refreshStatus();
+    } catch (e) {
+      setAuthWizardStep(2);
+      if (e && e.message) {
+        $("authError").textContent = e.message;
+        $("authError").classList.remove("hidden");
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = t("auth.nextBtn");
+      }
+    }
+  };
+
+  if ($("checkBotTokenBtn")) $("checkBotTokenBtn").onclick = runBotTokenCheck;
+  if ($("botTokenInput")) {
+    $("botTokenInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        runBotTokenCheck();
+      }
+    });
+    $("botTokenInput").addEventListener("input", () => {
+      const val = ($("botTokenInput").value || "").trim();
+      if (val !== authCheckedToken) {
+        authCheckedToken = "";
+        applyAuthBotUsername("");
+      }
+    });
+  }
+  if ($("authStepBackBtn")) {
+    $("authStepBackBtn").onclick = () => {
+      $("authError").classList.add("hidden");
+      setAuthWizardStep(1);
+    };
+  }
+  if ($("copyBotUsernameBtn")) {
+    let copyTimer = null;
+    const doCopyBotUsername = async () => {
+      if (!authCheckedBotUsername) return;
+      const text = `@${authCheckedBotUsername}`;
+      let ok = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          ok = true;
+        }
+      } catch (_) {}
+      if (!ok) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+        } catch (_) {}
+      }
+      if (ok) {
+        const pill = $("authBotCopyPill");
+        const lbl = $("copyBotUsernameLabel");
+        if (pill) pill.classList.add("copied");
+        if (lbl) lbl.textContent = t("auth.copiedBtn");
+        if (copyTimer) clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => {
+          if (pill) pill.classList.remove("copied");
+          if (lbl) lbl.textContent = t("auth.copyBtn");
+        }, 1500);
+      }
+    };
+    $("copyBotUsernameBtn").onclick = doCopyBotUsername;
+    if ($("authBotUsernameStep3")) $("authBotUsernameStep3").onclick = doCopyBotUsername;
+  }
+
   const runBotConnect = async (payload) => {
     $("authError").classList.add("hidden");
     $("connectBotBtn").disabled = true;
@@ -6031,29 +6210,7 @@ function bindEvents() {
         body: JSON.stringify(payload),
       });
       if (res && res.needs_confirmation) {
-        state.pendingConnect = payload;
-        const modal = $("switchGroupModal");
-        const keepBtn = $("switchGroupKeepBtn");
-        const resetBtn = $("switchGroupResetBtn");
-        if (res.different_chat) {
-          $("switchGroupTitle").textContent = t("switch.titleGroup");
-          $("switchGroupDesc").innerHTML = t("switch.descGroup", {
-            chat: escapeHtml(res.chat_title),
-            count: Number(res.existing_items || 0),
-          });
-          if (keepBtn) keepBtn.classList.add("hidden");
-          if (resetBtn) resetBtn.textContent = t("switch.resetGroupBtn");
-        } else if (res.different_bot) {
-          $("switchGroupTitle").textContent = t("switch.titleBot");
-          $("switchGroupDesc").innerHTML = t("switch.descBot", {
-            bot: escapeHtml(res.bot_username),
-            chat: escapeHtml(res.chat_title),
-            count: Number(res.existing_items || 0),
-          });
-          if (keepBtn) keepBtn.classList.remove("hidden");
-          if (resetBtn) resetBtn.textContent = t("switch.resetBotBtn");
-        }
-        if (modal) modal.classList.remove("hidden");
+        openSwitchGroupModal(res, payload);
         return;
       }
       if ($("switchGroupModal")) $("switchGroupModal").classList.add("hidden");
@@ -6069,10 +6226,11 @@ function bindEvents() {
   };
 
   $("connectBotBtn").onclick = async () => {
-    const bot_token = $("botTokenInput").value.trim();
+    const bot_token = authCheckedToken || $("botTokenInput").value.trim();
     if (!bot_token) {
       $("authError").textContent = t("auth.tokenRequired");
       $("authError").classList.remove("hidden");
+      setAuthWizardStep(1);
       return;
     }
     await runBotConnect({ bot_token, chat_id: null, reset_local_db: false, force_new_bot: false });
