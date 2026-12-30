@@ -528,7 +528,7 @@ async function init() {
     $("authError").classList.remove("hidden");
   }
   if (!state.pollTimer) {
-    state.pollTimer = setInterval(pollBackgroundStatus, 2500);
+    state.pollTimer = setTimeout(pollBackgroundStatus, 2500);
   }
 }
 
@@ -974,8 +974,17 @@ async function refreshStatus() {
   await loadCurrentScreen();
 }
 
+function scheduleNextPoll(delayMs) {
+  if (state.pollTimer) clearTimeout(state.pollTimer);
+  state.pollTimer = setTimeout(pollBackgroundStatus, delayMs);
+}
+
 async function pollBackgroundStatus() {
-  if (state.cloudMode || document.hidden || $("appShell").classList.contains("hidden")) return;
+  if (state.cloudMode || document.hidden || $("appShell").classList.contains("hidden")) {
+    scheduleNextPoll(2500);
+    return;
+  }
+  let nextDelay = 2500;
   try {
     const prevTotal = Number(state.stats && state.stats.total_items !== undefined ? state.stats.total_items : -1);
     const prevTrash = Number(state.stats && state.stats.total_trash !== undefined ? state.stats.total_trash : -1);
@@ -991,6 +1000,9 @@ async function pollBackgroundStatus() {
       (data.upload && data.upload.running)
       || (data.heavy && data.heavy.running)
     );
+    if (data.upload && data.upload.running && !data.upload.paused) {
+      nextDelay = 900;
+    }
     const mediaJobJustFinished = state.wasUploadBusy && !isMediaJobRunning;
     state.wasUploadBusy = isMediaJobRunning;
     updateBannerUI(data.upload, data.heavy);
@@ -1013,6 +1025,7 @@ async function pollBackgroundStatus() {
       }
     }
   } catch (_) {}
+  scheduleNextPoll(nextDelay);
 }
 
 function formatLocalBackupDate(ts) {
@@ -1087,13 +1100,24 @@ function updateBannerUI(upload, heavyState = null) {
     heavyBtn.classList.remove("btn-primary");
     if (showHeavyBtn) heavyBtn.textContent = t("banner.heavyBtn", { count: heavyCount });
   }
+  const fill = $("statusProgressFill");
+  const pctEl = $("statusProgressPct");
   if (state.deleting) {
     banner.classList.remove("hidden");
     if (progTrack) progTrack.classList.remove("hidden");
     pauseBtn.classList.add("hidden");
     if (stopBtn) stopBtn.classList.add("hidden");
     $("statusBannerText").textContent = state.deleteText || t("banner.deleting");
-    $("statusProgressFill").style.width = `${state.deletePct || 8}%`;
+    const delPct = Math.max(0, Math.min(100, Math.round(Number(state.deletePct || 8))));
+    if (fill) {
+      fill.classList.remove("is-indeterminate");
+      fill.classList.add("is-active");
+      fill.style.width = `${delPct}%`;
+    }
+    if (pctEl) {
+      pctEl.classList.remove("hidden");
+      pctEl.textContent = `${delPct}%`;
+    }
     return;
   }
   if (upload && upload.running) {
@@ -1109,8 +1133,25 @@ function updateBannerUI(upload, heavyState = null) {
     }
     $("statusBannerText").textContent = upload.status_text || t("banner.uploading");
     const processed = (upload.done || 0) + (upload.skipped || 0) + (upload.failed || 0) + (upload.heavy || 0);
-    const pct = upload.total > 0 ? Math.round((processed / upload.total) * 100) : 10;
-    $("statusProgressFill").style.width = `${pct}%`;
+    const bytesTotal = Number(upload.bytes_total || 0);
+    const bytesSent = Number(upload.bytes_sent || 0);
+    let pct = 0;
+    if (bytesTotal > 0) {
+      pct = Math.max(0, Math.min(100, Math.round((Math.min(bytesSent, bytesTotal) / bytesTotal) * 100)));
+    } else if (upload.total > 0) {
+      pct = Math.max(0, Math.min(100, Math.round((processed / upload.total) * 100)));
+    }
+    if (fill) {
+      const isActivelyUploading = !upload.paused;
+      const showIndeterminate = isActivelyUploading && pct <= 0;
+      fill.classList.toggle("is-active", isActivelyUploading && !showIndeterminate);
+      fill.classList.toggle("is-indeterminate", showIndeterminate);
+      fill.style.width = showIndeterminate ? "36%" : `${isActivelyUploading ? Math.max(4, pct) : pct}%`;
+    }
+    if (pctEl) {
+      pctEl.classList.remove("hidden");
+      pctEl.textContent = `${pct}%`;
+    }
   } else if (heavyState && heavyState.running) {
     state.stopRequestedUI = false;
     banner.classList.remove("hidden");
@@ -1119,13 +1160,20 @@ function updateBannerUI(upload, heavyState = null) {
     if (stopBtn) stopBtn.classList.add("hidden");
     $("statusBannerText").textContent = heavyState.status_text || t("banner.heavyWaiting");
     const pct = heavyState.total > 0 ? Math.max(8, Math.round((heavyState.done / heavyState.total) * 100)) : 12;
-    $("statusProgressFill").style.width = `${pct}%`;
+    if (fill) {
+      fill.classList.remove("is-indeterminate");
+      fill.classList.add("is-active");
+      fill.style.width = `${pct}%`;
+    }
+    if (pctEl) pctEl.classList.add("hidden");
   } else if (state.isLocalClient && heavyCount > 0) {
     state.stopRequestedUI = false;
     banner.classList.remove("hidden");
     if (progTrack) progTrack.classList.add("hidden");
     pauseBtn.classList.add("hidden");
     if (stopBtn) stopBtn.classList.add("hidden");
+    if (fill) fill.classList.remove("is-active", "is-indeterminate");
+    if (pctEl) pctEl.classList.add("hidden");
     $("statusBannerText").textContent = t("banner.heavyPendingNotice", { count: heavyCount });
     if (heavyBtn) {
       heavyBtn.classList.remove("hidden");
@@ -1137,6 +1185,8 @@ function updateBannerUI(upload, heavyState = null) {
     banner.classList.add("hidden");
     if (progTrack) progTrack.classList.remove("hidden");
     if (stopBtn) stopBtn.classList.add("hidden");
+    if (fill) fill.classList.remove("is-active", "is-indeterminate");
+    if (pctEl) pctEl.classList.add("hidden");
   }
 }
 
@@ -3294,6 +3344,52 @@ function removeItemsFromGalleryDOM(ids) {
   updateScrubberVisibility();
 }
 
+const FAV_OUTLINE_SVG = `<svg style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.8-9.2-9.2A5.1 5.1 0 0 1 12 6.8a5.1 5.1 0 0 1 9.2 4.5C19.5 15.7 12 20.5 12 20.5Z"/></svg>`;
+
+function syncCardFavButtonState(btn, isFav) {
+  if (!btn) return;
+  const active = Boolean(isFav);
+  btn.classList.toggle("is-active", active);
+  btn.setAttribute("aria-pressed", active ? "true" : "false");
+  btn.setAttribute("aria-label", t("lb.favTitle"));
+  btn.title = t("lb.favTitle");
+  btn.innerHTML = active ? FAV_BADGE_SVG : FAV_OUTLINE_SVG;
+}
+
+function createCardFavButton(item) {
+  const fav = document.createElement("button");
+  fav.type = "button";
+  fav.className = "badge-fav";
+  syncCardFavButtonState(fav, Boolean(item.is_favorite));
+  fav.onclick = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (state.selectMode || fav.dataset.busy === "1") return;
+    fav.dataset.busy = "1";
+    const curItem = state.items.find((x) => Number(x.id) === Number(item.id)) || item;
+    const prevFav = Boolean(curItem.is_favorite);
+    try {
+      const res = await api(`/api/items/${item.id}/favorite`, { method: "POST" });
+      const nextFav = Boolean(res.is_favorite);
+      item.is_favorite = nextFav ? 1 : 0;
+      patchItemFavoriteInDOM(item.id, nextFav, prevFav);
+      if (nextFav) {
+        fav.classList.remove("fav-pop");
+        void fav.offsetWidth;
+        fav.classList.add("fav-pop");
+      }
+      if (state.lbIndex >= 0 && state.items[state.lbIndex] && Number(state.items[state.lbIndex].id) === Number(item.id) && $("lbFavBtn")) {
+        $("lbFavBtn").classList.toggle("btn-fav-active", nextFav);
+      }
+    } catch (err) {
+      if (err && err.message) showToast(err.message, 3500);
+    } finally {
+      fav.dataset.busy = "0";
+    }
+  };
+  return fav;
+}
+
 function patchItemFavoriteInDOM(itemId, isFav, prevFavOverride = undefined) {
   const numId = Number(itemId);
   const favVal = isFav ? 1 : 0;
@@ -3319,13 +3415,10 @@ function patchItemFavoriteInDOM(itemId, isFav, prevFavOverride = undefined) {
   const card = wrap.querySelector(`.photo-card[data-item-id="${numId}"]`);
   if (!card) return;
   const existing = card.querySelector(".badge-fav");
-  if (isFav && !existing) {
-    const fav = document.createElement("div");
-    fav.className = "badge-fav";
-    fav.innerHTML = FAV_BADGE_SVG;
-    card.appendChild(fav);
-  } else if (!isFav && existing) {
-    existing.remove();
+  if (existing) {
+    syncCardFavButtonState(existing, Boolean(isFav));
+  } else if (listItem) {
+    card.appendChild(createCardFavButton(listItem));
   }
 }
 
@@ -3488,11 +3581,8 @@ function buildPhotoCard(item, index) {
     card.appendChild(badge);
   }
 
-  if (item.is_favorite) {
-    const fav = document.createElement("div");
-    fav.className = "badge-fav";
-    fav.innerHTML = `<svg style="width:12px;height:12px;fill:currentColor;" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.8-9.2-9.2A5.1 5.1 0 0 1 12 6.8a5.1 5.1 0 0 1 9.2 4.5C19.5 15.7 12 20.5 12 20.5Z"/></svg>`;
-    card.appendChild(fav);
+  if (!state.selectMode) {
+    card.appendChild(createCardFavButton(item));
   }
   if (item.media_type === "video") {
     const vbadge = document.createElement("div");
@@ -5904,6 +5994,7 @@ function bindEvents() {
     btn.onclick = (e) => {
       e.stopPropagation();
       setGalleryMode(btn.dataset.galleryMode);
+      if ($("mobileMoreMenu")) $("mobileMoreMenu").classList.add("hidden");
     };
   });
   syncGalleryModeUI();
@@ -5911,6 +6002,7 @@ function bindEvents() {
     btn.onclick = (e) => {
       e.stopPropagation();
       setSortOrder(btn.dataset.sortOrder);
+      if ($("mobileMoreMenu")) $("mobileMoreMenu").classList.add("hidden");
     };
   });
   if ($("desktopSortBtn")) {

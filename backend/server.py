@@ -2029,6 +2029,11 @@ async def api_toggle_pause() -> Dict[str, Any]:
     bot_manager.upload_state["paused"] = bot_manager.paused
     if bot_manager.paused:
         bot_manager.upload_state["status_text"] = bt("upload_paused")
+    elif bot_manager.upload_state.get("running") and not bot_manager.stop_requested:
+        if bot_manager._last_active_status_text:
+            bot_manager.upload_state["status_text"] = bot_manager._last_active_status_text
+        else:
+            bot_manager.upload_state["status_text"] = ""
     return {"ok": True, "paused": bot_manager.paused}
 
 

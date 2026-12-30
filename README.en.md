@@ -6,8 +6,9 @@
 
 # TG SmartCloud
 
-**Personal Apple Photos-style photo & video gallery powered by a private Telegram group**  
-*Uncompressed originals • macOS, Windows, and a personal Cloudflare site • 100% free*
+**Free, unlimited photo & video gallery in Apple Photos style — an alternative to iCloud, Google Photos, and Yandex Disk**  
+Works as a web app and installs to your phone's home screen in one tap — no App Store or Google Play needed  
+*Original photos & videos are stored in your private Telegram group*
 
 <p>
   <img src="https://img.shields.io/badge/OS-macOS%20%7C%20Windows-0a84ff?style=flat-square" alt="macOS & Windows" />
@@ -48,20 +49,34 @@
 ## 🚀 Quick Start
 
 > [!TIP]
-> **With an AI assistant:** paste this page link into **Antigravity**, **Codex**, **Cursor**, or **Claude Code** and say:  
-> `Install TG SmartCloud into a TG-SmartCloud folder (Mac: ~/TG-SmartCloud, Windows: C:\TG-SmartCloud), launch it, and walk me through connecting my Telegram bot.`  
-> *(For AI agents: see [AGENTS.md](AGENTS.md); CLI Cloudflare deploys require `git clone` since the ZIP omits `cloud/`.)*
+> **Install with an AI agent:** paste this page link into **Antigravity**, **Codex**, **Cursor**, or **Claude Code** and say:  
+> `Install and launch TG SmartCloud, and help me connect my Telegram bot.`  
+> *(AI instructions are in [AGENTS.md](AGENTS.md).)*
 
-Download **[`TG-SmartCloud.zip` from Releases](https://github.com/andrejcredo-byte/TG-SmartCloud/releases/latest)** and pick your OS:
+Download [**`TG-SmartCloud.zip`**](https://github.com/andrejcredo-byte/TG-SmartCloud/releases/latest/download/TG-SmartCloud.zip) and pick your OS:
 
 <details>
 <summary><b>🍏 macOS</b></summary>
 <br />
 
-1. Extract the archive to `~/TG-SmartCloud`.
-2. **First launch:** open **Terminal**, type **`bash `** *(with a space)*, drag **`Start-Mac.command`** from Finder into Terminal, and press **Enter**. *(After that, just double-click it.)*
-3. No manual Python install needed — the script downloads everything automatically (**1–2 min**) and opens `http://localhost:8765`.
-4. Keep the Terminal window open while using the gallery — just minimize it.
+**Option 1 — one command (fastest):**
+1. Open **Terminal** (`⌘` + `Space` → `Terminal` → **Enter**).
+2. Paste this command and press **Enter**:
+   ```bash
+   curl -fL --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/andrejcredo-byte/TG-SmartCloud/main/install-mac.sh -o /tmp/tgsc.sh && bash /tmp/tgsc.sh && rm -f /tmp/tgsc.sh
+   ```
+3. It extracts the app into **`~/TG-SmartCloud`** (your home folder), removes the macOS quarantine block, and downloads **Python 3.12** plus the required gallery components (photo/video processing and Telegram connection) — in 1–2 minutes, the gallery opens in your browser automatically.
+4. **Keep the Terminal window open** while using the gallery — just minimize it.
+
+**Option 2 — manually via ZIP:**
+1. **Extract the archive** (double-click `TG-SmartCloud.zip`).
+2. **Open the Terminal app** (`⌘` + `Space` → `Terminal` → **Enter**).
+3. Type **`bash`** followed by a space *(don't press Enter yet)*.
+4. **Drag `Start-Mac.command`** from the extracted folder right into the Terminal window and press **Enter**.
+5. Wait 1–2 minutes while **Python 3.12** and the gallery components (photo/video processing and Telegram connection) download — the gallery will open in your browser automatically.
+6. **Keep the Terminal window open** while using the gallery — just minimize it.
+
+*Next time, you can simply double-click `Start-Mac.command` to start.*
 
 </details>
 

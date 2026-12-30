@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=36" />
   <title>TG SmartCloud</title>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=194" />
-  <link rel="stylesheet" href="/styles.css?v=69" />
+  <link rel="stylesheet" href="/styles.css?v=72" />
 </head>
 <body>
   <!-- AUTH SCREEN (Telegram Bot API only) -->
@@ -322,6 +322,7 @@
       <div id="statusBanner" class="status-banner hidden">
         <div id="statusBannerText" style="flex:1;min-width:0;" data-i18n="banner.uploading">Загрузка...</div>
         <div class="progress-bar"><div id="statusProgressFill" class="progress-bar-fill"></div></div>
+        <span id="statusProgressPct" class="progress-pct hidden">0%</span>
         <button id="bannerHeavyBtn" class="btn hidden" style="padding:6px 12px;font-size:12.5px;flex-shrink:0;" type="button"></button>
         <button id="pauseUploadBtn" class="btn" style="padding:6px 12px;font-size:12.5px;flex-shrink:0;" data-i18n="banner.pause">Пауза</button>
         <button id="stopUploadBtn" class="btn btn-danger hidden" style="padding:6px 12px;font-size:12.5px;flex-shrink:0;" data-i18n="banner.stop">Остановить</button>
@@ -723,7 +724,7 @@
   <div id="lightbox" class="lightbox hidden">
     <div class="lightbox-top">
       <div id="lbTitle" class="lightbox-title">IMG_0001.HEIC</div>
-      <div style="display:flex;gap:7px;align-items:center;">
+      <div class="lightbox-actions" style="display:flex;gap:7px;align-items:center;">
         <button id="lbLiveBtn" class="btn hidden" style="padding:7px 12px;font-size:12.5px;font-weight:700;">LIVE</button>
         <a id="lbTgBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn hidden" style="padding:8px 12px;font-size:12.5px;text-decoration:none;" data-i18n-title="lb.tgTitle" title="Открыть оригинал в Telegram (если видео не играет в браузере или файл больше 20 МБ)">
           <svg class="sf-icon" style="width:15px;height:15px;" viewBox="0 0 24 24"><path d="M21 5 2.5 12.5l6.8 2.4L18 7.5l-6.2 8.2.2 4.8 3.6-3.2 4.2 3.1L21 5Z"/></svg>
@@ -876,6 +877,6 @@
   <script src="/i18n.js?v=80"></script>
   <script src="/client-zip.js?v=1"></script>
   <script src="/cloud-auth.js?v=5"></script>
-  <script src="/app.js?v=92"></script>
+  <script src="/app.js?v=96"></script>
 </body>
 </html>

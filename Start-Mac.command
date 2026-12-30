@@ -217,8 +217,16 @@ fi
 if [ "$NEED_INSTALL" -eq 1 ]; then
   echo "First launch: installing Python packages (1-2 minutes), please keep this window open..."
   echo ""
-  "$VENV_PY" -m pip install --upgrade pip --quiet 2>/dev/null || true
-  "$VENV_PY" -m pip install --prefer-binary -r requirements.txt
+  "$VENV_PY" -m pip install --only-binary :all: --upgrade pip --quiet 2>/dev/null || true
+  if ! "$VENV_PY" -m pip install --only-binary :all: -r requirements.txt; then
+    echo ""
+    echo "Retrying without optional HEIC decoder (no prebuilt wheel for this macOS)..."
+    TMP_REQ="$(mktemp "${TMPDIR:-/tmp}/tgsc_req.XXXXXX")"
+    grep -vi '^pillow-heif' requirements.txt > "$TMP_REQ"
+    "$VENV_PY" -m pip install --only-binary :all: -r "$TMP_REQ"
+    rm -f "$TMP_REQ"
+    "$VENV_PY" -m pip install --only-binary :all: "pillow-heif>=0.16.0" 2>/dev/null || true
+  fi
   printf "%s\n" "$REQ_HASH" > "$STAMP_FILE"
   echo ""
   echo "Packages installed!"

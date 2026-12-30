@@ -553,8 +553,35 @@ button, input { font-family: inherit; }
   gap: 12px;
   font-size: 13px;
 }
-.progress-bar { width: 130px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); overflow: hidden; flex-shrink: 0; }
-.progress-bar-fill { height: 100%; background: linear-gradient(90deg, #0a84ff, #5ac8fa); width: 0%; transition: width 0.25s ease; }
+.progress-bar { width: 130px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); overflow: hidden; flex-shrink: 0; position: relative; }
+.progress-pct { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.85); min-width: 34px; text-align: right; flex-shrink: 0; }
+.progress-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0a84ff, #5ac8fa); width: 0%; transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1); position: relative; overflow: hidden; }
+.progress-bar-fill.is-active::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.42) 50%, transparent 100%);
+  transform: translateX(-100%);
+  animation: progressShimmer 1.4s ease-in-out infinite;
+}
+.progress-bar-fill.is-indeterminate {
+  width: 36% !important;
+  animation: progressSlide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes progressShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+@keyframes progressSlide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(300%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-bar-fill.is-active::after,
+  .progress-bar-fill.is-indeterminate {
+    animation: none;
+  }
+}
 
 /* Collections Screen (Native iOS Photos Liquid Glass) */
 .collections-wrap {
@@ -903,15 +930,60 @@ button, input { font-family: inherit; }
   position: absolute;
   bottom: 7px;
   left: 7px;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   border-radius: 50%;
-  background: rgba(15, 18, 26, 0.72);
-  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 18, 26, 0.44);
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;
+  color: rgba(255, 255, 255, 0.88);
+  cursor: pointer;
+  z-index: 3;
+  transition: opacity 0.16s ease, transform 0.14s ease, background 0.16s ease, color 0.16s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.badge-fav::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+.badge-fav.is-active {
+  background: rgba(15, 18, 26, 0.76);
+  border-color: rgba(255, 255, 255, 0.2);
   color: var(--pink);
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .badge-fav:not(.is-active) {
+    opacity: 0;
+  }
+  .photo-card:hover .badge-fav:not(.is-active),
+  .badge-fav:focus-visible {
+    opacity: 1;
+  }
+  .badge-fav:hover {
+    background: rgba(15, 18, 26, 0.78);
+    transform: scale(1.1);
+  }
+}
+@media (pointer: coarse) {
+  .badge-fav:not(.is-active) {
+    opacity: 0.72;
+  }
+}
+.badge-fav:active {
+  transform: scale(0.9);
+}
+.badge-fav.fav-pop {
+  animation: favPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes favPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.28); }
+  100% { transform: scale(1); }
 }
 
 .badge-video {
@@ -1557,6 +1629,41 @@ button, input { font-family: inherit; }
   .mobile-fab:active { transform: scale(0.93); }
 
   .lightbox-nav { display: none; }
+  .lightbox-top {
+    padding: calc(18px + var(--safe-top)) 14px 12px;
+    gap: 10px;
+  }
+  .lightbox-title {
+    font-size: 16px;
+    font-weight: 600;
+    flex: 1;
+    min-width: 0;
+  }
+  .lightbox-top .lightbox-actions {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .lightbox-top .btn-icon,
+  .lightbox-top #lbDownloadBtn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 !important;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .lightbox-top #lbLiveBtn,
+  .lightbox-top #lbTgBtn {
+    min-height: 44px;
+    padding: 0 12px !important;
+  }
+  .lightbox-top .sf-icon {
+    width: 21px !important;
+    height: 21px !important;
+  }
   .lightbox-top .btn-label { display: none; }
   .lightbox-stage { padding: 0; }
   .lightbox-stage img { border-radius: 0; }

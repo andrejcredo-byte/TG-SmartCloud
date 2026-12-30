@@ -494,6 +494,112 @@ class TestArchiveFormatsDatesFoldersStopAndBackupE2E(ChaosE2ETestBase):
         items_after = client.get("/api/items").json()["items"]
         self.assertEqual([it["filename"] for it in items_after], ["z_2.jpg"])
 
+    def test_progress_file_reader_httpx_and_byte_progress(self) -> None:
+        """Verifies real byte-level upload streaming with httpx (seek peek does not fake 100%, Content-Length intact)."""
+        payload = b"0123456789" * 20000  # 200 KB
+        fp = self.root / "sample_video.mp4"
+        fp.write_bytes(payload)
+
+        events: list[tuple[int, int]] = []
+        captured_len: list[int] = []
+
+        async def _run() -> None:
+            def handler(request: httpx.Request) -> httpx.Response:
+                body = request.read()
+                captured_len.append(len(body))
+                return httpx.Response(200, json={"ok": True, "result": {"message_id": 42}})
+
+            transport = httpx.MockTransport(handler)
+            async with httpx.AsyncClient(transport=transport) as client:
+                with fp.open("rb") as raw:
+                    reader = bot_client._ProgressFileReader(
+                        raw,
+                        len(payload),
+                        lambda sent, total: events.append((sent, total)),
+                        throttle_sec=0.0,
+                    )
+                    # Simulate httpx peek_filelike_length: MUST NOT emit 100% progress.
+                    reader.seek(0, 2)
+                    self.assertEqual(reader.tell(), len(payload))
+                    reader.seek(0, 0)
+                    self.assertEqual(events, [])
+
+                    resp = await client.post(
+                        "https://api.telegram.org/bottest/sendDocument",
+                        data={"chat_id": "1"},
+                        files={"document": (fp.name, reader, "video/mp4")},
+                    )
+                    self.assertEqual(resp.status_code, 200)
+
+        asyncio.run(_run())
+        self.assertTrue(len(events) >= 2, f"Expected multiple incremental progress events, got {events}")
+        sent_values = [s for s, _ in events]
+        self.assertEqual(sent_values, sorted(sent_values))
+        self.assertLess(sent_values[0], len(payload))
+        self.assertEqual(sent_values[-1], len(payload))
+        self.assertTrue(all(t == len(payload) for _, t in events))
+        self.assertGreater(captured_len[0], len(payload))
+
+    def test_stop_cancels_inflight_upload_immediately_and_resume_clears_paused_text(self) -> None:
+        """
+        Regression test for the real 39 MB video report:
+        - Pause sets 'На паузе', Resume MUST immediately restore the active status text.
+        - Stop MUST immediately cancel an in-flight sendDocument HTTP call instead of hanging on timeout.
+        """
+        self._connect_default_bot()
+        self._reset_http_client()
+        client = TestClient(server.app)
+
+        folder = self.root / "slow_vid"
+        folder.mkdir()
+        p = folder / "clip.jpg"
+        _write_jpeg(p, (80, 120, 180), exif_dt="2024:06:01 12:00:00")
+
+        started_send = asyncio.Event()
+        orig_call = self.bm._call
+
+        async def _slow_send(token, method, params=None, files=None, timeout=120.0):
+            if method == "sendDocument":
+                started_send.set()
+                await asyncio.sleep(30.0)
+            return await orig_call(token, method, params=params, files=files, timeout=timeout)
+
+        self.bm._call = _slow_send
+
+        async def _run() -> float:
+            task = asyncio.create_task(self.bm.process_folder_background(folder, preserve_folders=False))
+            await asyncio.wait_for(started_send.wait(), timeout=5.0)
+
+            # Pause -> status says paused; Resume -> status MUST NOT stay 'На паузе'
+            r_pause = client.post("/api/upload/toggle-pause")
+            self.assertEqual(r_pause.status_code, 200)
+            self.assertTrue(r_pause.json()["paused"])
+            self.assertIn("пауз", self.bm.upload_state["status_text"].lower())
+
+            r_resume = client.post("/api/upload/toggle-pause")
+            self.assertEqual(r_resume.status_code, 200)
+            self.assertFalse(r_resume.json()["paused"])
+            self.assertNotIn("пауз", self.bm.upload_state["status_text"].lower())
+
+            # Stop while sendDocument is hanging in-flight -> MUST finish in < 1.5s
+            t0 = time.monotonic()
+            stop_res = self.bm.request_stop_upload()
+            self.assertTrue(stop_res["was_running"])
+            await asyncio.wait_for(task, timeout=2.0)
+            return time.monotonic() - t0
+
+        try:
+            elapsed = asyncio.run(_run())
+        finally:
+            self.bm._call = orig_call
+
+        self.assertLess(elapsed, 1.5)
+        self.assertFalse(self.bm.upload_state["running"])
+        self.assertTrue(self.bm.upload_state["stopped"])
+        self.assertEqual(self.bm.upload_state["failed"], 0)
+        self.assertEqual(self.bm.upload_state["bytes_sent"], 0)
+        self.assertEqual(self.bm.upload_state["bytes_total"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

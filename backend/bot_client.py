@@ -16,7 +16,7 @@ import weakref
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple
 
 import certifi
 import httpx
@@ -286,6 +286,55 @@ def _create_ssl_context() -> ssl.SSLContext:
     return ssl.create_default_context(cafile=certifi.where())
 
 
+class _ProgressFileReader:
+    """Wraps a binary file object to report bytes read during multipart upload streaming."""
+
+    def __init__(
+        self,
+        raw_file: Any,
+        total_size: int,
+        on_progress: Callable[[int, int], None],
+        throttle_sec: float = 0.12,
+    ) -> None:
+        self._raw = raw_file
+        self._total = max(0, int(total_size or 0))
+        self._on_progress = on_progress
+        self._throttle_sec = throttle_sec
+        self._sent = 0
+        self._last_emit = 0.0
+
+    def read(self, size: int = -1) -> bytes:
+        chunk = self._raw.read(size)
+        if chunk:
+            self._sent += len(chunk)
+            if self._total > 0 and self._sent > self._total:
+                self._sent = self._total
+            now = time.monotonic()
+            if (now - self._last_emit) >= self._throttle_sec or (self._total > 0 and self._sent >= self._total):
+                self._last_emit = now
+                self._on_progress(self._sent, self._total)
+        return chunk
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        pos = self._raw.seek(offset, whence)
+        # When httpx peeks length via seek(0, 2) + seek(0, 0), do not report seek position as sent bytes.
+        if offset == 0 and whence == 0:
+            self._sent = 0
+        return pos
+
+    def tell(self) -> int:
+        return self._raw.tell()
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def close(self) -> None:
+        self._raw.close()
+
+
 class TGBotManager:
     """Hardened Telegram Bot API backend for macOS & Windows (Bot API only)."""
 
@@ -304,6 +353,8 @@ class TGBotManager:
         self.paused: bool = False
         self.stop_requested: bool = False
         self._stop_event: Optional[asyncio.Event] = None
+        self._active_upload_tasks: List[asyncio.Task[Any]] = []
+        self._last_active_status_text: str = ""
         self.flood_until: float = 0.0
         self._client: Optional[httpx.AsyncClient] = None
         self._thumb_sem = asyncio.Semaphore(6)
@@ -322,6 +373,8 @@ class TGBotManager:
             "skipped": 0,
             "failed": 0,
             "heavy": 0,
+            "bytes_sent": 0,
+            "bytes_total": 0,
             "current_file": "",
             "status_text": "",
             "last_error": "",
@@ -435,6 +488,9 @@ class TGBotManager:
         self.upload_state["status_text"] = bt("upload_stopping")
         if self._stop_event is not None:
             self._stop_event.set()
+        for task in list(self._active_upload_tasks):
+            if not task.done():
+                task.cancel()
         _log_event("Upload stop requested by user")
         return {"ok": True, "was_running": True, "upload": self.upload_state}
 
@@ -1001,6 +1057,7 @@ class TGBotManager:
         folder_album: Optional[str] = None,
         folder_hint: Optional[str] = None,
         check_stop: bool = False,
+        progress_cb: Optional[Callable[[int, int], None]] = None,
     ) -> Dict[str, Any]:
         cfg = load_config()
         token = (cfg.get("bot_token") or "").strip()
@@ -1145,10 +1202,17 @@ class TGBotManager:
             topic_reopened = False
             while True:
                 await self._wait_flood_if_needed(check_stop=check_stop)
+                if progress_cb is not None:
+                    progress_cb(0, meta["file_size"])
                 try:
                     with file_path.open("rb") as doc_f:
+                        upload_stream: Any = (
+                            _ProgressFileReader(doc_f, meta["file_size"], progress_cb)
+                            if progress_cb is not None
+                            else doc_f
+                        )
                         files: Dict[str, Any] = {
-                            "document": (meta["filename"], doc_f, meta["mime_type"]),
+                            "document": (meta["filename"], upload_stream, meta["mime_type"]),
                         }
                         if tg_thumb_bytes:
                             files["thumbnail"] = ("thumb.jpg", tg_thumb_bytes, "image/jpeg")
@@ -1776,7 +1840,22 @@ class TGBotManager:
         cfg = load_config()
         concurrency = max(1, min(4, int(cfg.get("upload_concurrency", 3))))
         total_with_heavy = len(files) + max(0, int(initial_heavy_count))
+        file_sizes: Dict[str, int] = {}
+        for fp in files:
+            try:
+                file_sizes[str(fp)] = max(0, int(fp.stat().st_size))
+            except OSError:
+                file_sizes[str(fp)] = 0
+        batch_total_bytes = sum(file_sizes.values())
+        completed_bytes = 0
+        active_bytes: Dict[str, int] = {}
 
+        def _refresh_byte_progress(active_name: str = "") -> None:
+            sent_total = min(batch_total_bytes, completed_bytes + sum(active_bytes.values()))
+            self.upload_state["bytes_sent"] = sent_total
+            self.upload_state["bytes_total"] = batch_total_bytes
+
+        self._last_active_status_text = start_text
         self.paused = False
         self.stop_requested = False
         self._stop_event = asyncio.Event()
@@ -1790,6 +1869,8 @@ class TGBotManager:
                 "skipped": 0,
                 "failed": 0,
                 "heavy": max(0, int(initial_heavy_count)),
+                "bytes_sent": 0,
+                "bytes_total": batch_total_bytes,
                 "current_file": "",
                 "status_text": start_text,
                 "last_error": "",
@@ -1802,7 +1883,7 @@ class TGBotManager:
             queue.put_nowait(fp)
 
         async def _worker() -> None:
-            nonlocal heavy_added
+            nonlocal heavy_added, completed_bytes
             while not self.stop_requested:
                 try:
                     fp = queue.get_nowait()
@@ -1831,8 +1912,16 @@ class TGBotManager:
                         return
 
                     self.upload_state["current_file"] = fp.name
+                    file_key = str(fp)
+                    file_size = file_sizes.get(file_key, 0)
                     folder_hint = resolve_folder_album_name(source_folder, fp) if source_folder else None
                     folder_album = folder_hint if (source_folder and preserve_folders) else None
+
+                    def _on_file_progress(sent: int, total: int, _k: str = file_key, _name: str = fp.name, _sz: int = file_size) -> None:
+                        clamped = max(0, min(int(sent), int(total or _sz or sent)))
+                        active_bytes[_k] = clamped
+                        _refresh_byte_progress(_name)
+
                     try:
                         res = await self.upload_single_file(
                             fp,
@@ -1843,6 +1932,7 @@ class TGBotManager:
                             folder_album=folder_album,
                             folder_hint=folder_hint,
                             check_stop=True,
+                            progress_cb=_on_file_progress,
                         )
                         st = res.get("status")
                         if st == "skipped":
@@ -1852,35 +1942,46 @@ class TGBotManager:
                             self.upload_state["heavy"] += 1
                         else:
                             self.upload_state["done"] += 1
-                    except _UploadStoppedError:
+                    except (asyncio.CancelledError, _UploadStoppedError):
+                        active_bytes.pop(file_key, None)
                         return
                     except Exception as e:
                         self.upload_state["failed"] += 1
                         self.upload_state["last_error"] = f"{fp.name}: {redact_token(str(e))}"
+                    active_bytes.pop(file_key, None)
+                    completed_bytes += file_size
+                    self.upload_state["bytes_sent"] = min(batch_total_bytes, completed_bytes + sum(active_bytes.values()))
                     processed = (
                         self.upload_state["done"]
                         + self.upload_state["skipped"]
                         + self.upload_state["failed"]
                         + self.upload_state["heavy"]
                     )
+                    next_status = bt("upload_progress", processed=processed, total=total_with_heavy, name=fp.name)
+                    self._last_active_status_text = next_status
                     if not self.stop_requested and not self.paused:
-                        self.upload_state["status_text"] = bt("upload_progress", processed=processed, total=total_with_heavy, name=fp.name)
+                        self.upload_state["status_text"] = next_status
                 finally:
                     queue.task_done()
 
         try:
             workers = [asyncio.create_task(_worker()) for _ in range(min(concurrency, len(files)))]
-            await asyncio.gather(*workers)
-            if self.upload_state["done"] > 0:
+            self._active_upload_tasks = workers
+            await asyncio.gather(*workers, return_exceptions=True)
+            if self.upload_state["done"] > 0 and not self.stop_requested:
                 await asyncio.to_thread(db.pair_live_photos)
         finally:
+            self._active_upload_tasks = []
             was_stopped = self.stop_requested
             self.stop_requested = False
             self.paused = False
             self._stop_event = None
+            self._last_active_status_text = ""
             self.upload_state["running"] = False
             self.upload_state["paused"] = False
             self.upload_state["stopped"] = was_stopped
+            self.upload_state["bytes_sent"] = 0
+            self.upload_state["bytes_total"] = 0
             self.upload_state["current_file"] = ""
             if was_stopped:
                 key = "upload_stopped_heavy" if heavy_added > 0 else "upload_stopped"
@@ -1907,6 +2008,8 @@ class TGBotManager:
             if self.upload_state["running"]:
                 return
             self.upload_state["running"] = True
+            self.upload_state["bytes_sent"] = 0
+            self.upload_state["bytes_total"] = 0
             self._upload_done_event.clear()
         try:
             files = await asyncio.to_thread(self.scan_inbox_files, True)
@@ -1940,6 +2043,8 @@ class TGBotManager:
             if self.upload_state["running"]:
                 return
             self.upload_state["running"] = True
+            self.upload_state["bytes_sent"] = 0
+            self.upload_state["bytes_total"] = 0
             self._upload_done_event.clear()
         try:
             folder = Path(folder_path)
