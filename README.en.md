@@ -98,10 +98,10 @@ Download [**`TG-SmartCloud.zip`**](https://github.com/andrejcredo-byte/TG-SmartC
 1. Open **[@BotFather](https://t.me/BotFather)** → send `/newbot` → pick a name and username ending in `bot` → **copy the token**.
 2. Create a **new private group** (e.g. `TG SmartCloud`) and add **`@your_bot`** right away.
 3. In group settings, turn on **Topics** *(strictly before sending the first message!)*.
-4. Under **Administrators**, add **`@your_bot`** with:
+4. Send any message in the `General` topic (e.g. `1`).
+5. Under **Administrators**, add **`@your_bot`** with:
    - ✅ **Manage Topics**
    - ✅ **Delete Messages**
-5. Send any message in the `General` topic (e.g. `1`) and **pin** it at the top of the group.
 6. Paste the token into **TG SmartCloud** and click **Connect bot and open gallery**.
 
 > **Error 400 when reconnecting?** Telegram only keeps bot updates for 24 hours — send any message in any topic (e.g. `General`) and connect again.
