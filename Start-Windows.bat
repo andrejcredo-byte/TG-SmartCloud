@@ -86,14 +86,73 @@ for /d %%D in ("C:\Python3*") do (
     )
 )
 
+REM 1.5. Reuse healthy .venv Python 3.10+ if present, otherwise auto-install Python 3.12 via uv (no admin required!)
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1
+    if not errorlevel 1 (
+        ".venv\Scripts\python.exe" -m pip --version >nul 2>&1
+        if not errorlevel 1 (
+            set "PYTHON_CMD=".venv\Scripts\python.exe""
+            goto :found_python
+        )
+    )
+)
+
+echo Python 3.10+ not found - setting up Python 3.12 automatically ^(no admin needed^)...
+echo.
+set "UV_BIN="
+for /f "delims=" %%U in ('where uv 2^>nul') do (
+    if not defined UV_BIN set "UV_BIN=%%U"
+)
+if not defined UV_BIN if exist "%USERPROFILE%\.local\bin\uv.exe" set "UV_BIN=%USERPROFILE%\.local\bin\uv.exe"
+if not defined UV_BIN if exist "%USERPROFILE%\.cargo\bin\uv.exe" set "UV_BIN=%USERPROFILE%\.cargo\bin\uv.exe"
+
+if not defined UV_BIN (
+    echo Downloading helper tool ^(uv^)...
+    set "TMP_UV=%TEMP%\tgsc_uv_install.ps1"
+    if exist "%TMP_UV%" del /q "%TMP_UV%" >nul 2>&1
+    where curl.exe >nul 2>&1
+    if not errorlevel 1 (
+        curl.exe -fL --connect-timeout 15 --max-time 90 "https://astral.sh/uv/install.ps1" -o "%TMP_UV%"
+    ) else (
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri 'https://astral.sh/uv/install.ps1' -OutFile $env:TMP_UV"
+    )
+    if exist "%TMP_UV%" (
+        set "UV_NO_MODIFY_PATH=1"
+        powershell -NoProfile -ExecutionPolicy Bypass -File "%TMP_UV%"
+        del /q "%TMP_UV%" >nul 2>&1
+    ) else (
+        echo Could not download uv installer ^(network timeout or blocked^).
+    )
+    for /f "delims=" %%U in ('where uv 2^>nul') do (
+        if not defined UV_BIN set "UV_BIN=%%U"
+    )
+    if not defined UV_BIN if exist "%USERPROFILE%\.local\bin\uv.exe" set "UV_BIN=%USERPROFILE%\.local\bin\uv.exe"
+    if not defined UV_BIN if exist "%USERPROFILE%\.cargo\bin\uv.exe" set "UV_BIN=%USERPROFILE%\.cargo\bin\uv.exe"
+)
+
+if defined UV_BIN (
+    echo Downloading portable Python 3.12 and preparing .venv...
+    "%UV_BIN%" venv --python 3.12 --seed --allow-existing .venv
+    if exist ".venv\Scripts\python.exe" (
+        ".venv\Scripts\python.exe" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1
+        if not errorlevel 1 (
+            set "PYTHON_CMD=".venv\Scripts\python.exe""
+            echo Python 3.12 is ready!
+            echo.
+            goto :found_python
+        )
+    )
+)
+
 if defined PYTHON_FALLBACK (
     set "PYTHON_CMD=%PYTHON_FALLBACK%"
     goto :found_python
 )
 
-echo [ERROR] Python 3.10+ was not found on this computer!
+echo [ERROR] Could not set up Python automatically ^(check your internet / VPN connection^).
 echo.
-echo Download official Python 3.12-3.14 from:
+echo Manual fallback: download official Python 3.12-3.14 from:
 echo   https://www.python.org/downloads/windows/
 echo.
 echo IMPORTANT: Check "Add python.exe to PATH" at the bottom of the installer!
@@ -186,14 +245,24 @@ if "%NEED_INSTALL%"=="0" (
 if "%NEED_INSTALL%"=="1" (
     echo First launch: installing Python packages ^(1-2 minutes^), please keep this window open...
     echo.
-    ".venv\Scripts\python.exe" -m pip install --upgrade pip --quiet >nul 2>&1
-    ".venv\Scripts\python.exe" -m pip install --prefer-binary -r requirements.txt
+    ".venv\Scripts\python.exe" -m pip install --only-binary :all: --upgrade pip --quiet >nul 2>&1
+    ".venv\Scripts\python.exe" -m pip install --only-binary :all: -r requirements.txt
     if errorlevel 1 (
         echo.
-        echo [ERROR] Failed to install Python packages.
-        echo Check your internet / VPN connection and try again.
-        pause
-        exit /b 1
+        echo Retrying without optional HEIC decoder ^(no prebuilt wheel for this Python^)...
+        set "TMP_REQ=%TEMP%\tgsc_req.txt"
+        findstr /V /I /B "pillow-heif" requirements.txt > "%TMP_REQ%"
+        ".venv\Scripts\python.exe" -m pip install --only-binary :all: -r "%TMP_REQ%"
+        set "PIP_ERR=%ERRORLEVEL%"
+        if exist "%TMP_REQ%" del /q "%TMP_REQ%" >nul 2>&1
+        if not "%PIP_ERR%"=="0" (
+            echo.
+            echo [ERROR] Failed to install Python packages.
+            echo Check your internet / VPN connection and try again.
+            pause
+            exit /b 1
+        )
+        ".venv\Scripts\python.exe" -m pip install --only-binary :all: "pillow-heif>=0.16.0" >nul 2>&1
     )
     ".venv\Scripts\python.exe" -c "import hashlib, pathlib; h=hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest(); pathlib.Path('.venv/.req_stamp').write_text(h, encoding='utf-8')"
     echo.

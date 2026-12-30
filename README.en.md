@@ -84,11 +84,10 @@ Download [**`TG-SmartCloud.zip`**](https://github.com/andrejcredo-byte/TG-SmartC
 <summary><b>🪟 Windows</b></summary>
 <br />
 
-1. Install **Python 3.10+** *(3.12–3.14 recommended)* from **[python.org/downloads/windows](https://www.python.org/downloads/windows/)** — check **`Add Python to PATH`** on the first screen.
-2. Before extracting: right-click **`TG-SmartCloud.zip`** → **Properties** → check **Unblock** → **OK** *(prevents SmartScreen warning)*.
-3. Extract to **`C:\TG-SmartCloud`** and double-click **`Start-Windows.bat`**.
-4. On first run the script installs everything automatically (**1–2 min**) and opens `http://127.0.0.1:8765`.
-5. Keep the console window open while using the gallery — just minimize it.
+1. Before extracting: right-click **`TG-SmartCloud.zip`** → **Properties** → check **Unblock** → **OK** *(prevents SmartScreen warning)*.
+2. **Extract to `C:\TG-SmartCloud`** and double-click **`Start-Windows.bat`**.
+3. Wait 1–2 minutes while the script automatically downloads **Python 3.12** and the gallery components (photo/video processing and Telegram connection) — the gallery will open in your browser automatically.
+4. **Keep the console window open** while using the gallery — just minimize it.
 
 </details>
 
