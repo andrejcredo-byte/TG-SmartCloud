@@ -3472,8 +3472,12 @@ details.inbox-details[open] > summary::after { transform: rotate(180deg); }
 }
 .cf-direct-list li { margin-top: 3px; }
 .cf-qr-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
-  margin-top: 10px;
+  margin-top: 2px;
+  padding: 16px 14px 14px;
 }
 .cf-qr-label {
   font-size: 12px;
@@ -3482,13 +3486,241 @@ details.inbox-details[open] > summary::after { transform: rotate(180deg); }
   margin-bottom: 8px;
 }
 .cf-qr-img {
-  width: 168px;
-  height: 168px;
+  width: 176px;
+  height: 176px;
   border-radius: 18px;
   background: #fff;
-  padding: 10px;
-  margin: 0 auto 8px;
+  padding: 0;
+  margin: 0 auto 10px;
   display: block;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+}
+
+/* 3-step Cloudflare setup wizard & connected status card */
+.cf-stepper {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.cf-stepper .auth-step-pill {
+  padding: 7px 8px;
+  gap: 6px;
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+  min-width: 0;
+  text-align: left;
+}
+.cf-stepper .auth-step-pill span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cf-stepper .auth-step-num {
+  width: 19px;
+  height: 19px;
+  font-size: 10.5px;
+}
+.cf-stepper .auth-step-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.auth-wizard-dot.accent {
+  background: rgba(10, 132, 255, 0.22);
+  border-color: rgba(90, 200, 250, 0.42);
+  color: #82d8ff;
+}
+.cf-inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(10, 132, 255, 0.14);
+  border: 0.5px solid rgba(90, 200, 250, 0.38) !important;
+  color: #7cd2ff !important;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.cf-inline-link:hover {
+  background: rgba(10, 132, 255, 0.24);
+  border-color: rgba(130, 216, 255, 0.65) !important;
+  color: #b4e6ff !important;
+}
+.cf-inline-link.is-opened {
+  background: rgba(48, 209, 88, 0.12);
+  border-color: rgba(48, 209, 88, 0.38) !important;
+  color: #8df0a6 !important;
+}
+.auth-next-bridge {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.08);
+  font-size: 11.8px;
+  line-height: 1.45;
+  color: rgba(235, 235, 245, 0.62);
+}
+.auth-next-bridge b { color: rgba(255, 255, 255, 0.9); font-weight: 600; }
+.cf-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 8px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
+}
+.cf-setting-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cf-setting-item + .cf-setting-item {
+  padding-top: 8px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.07);
+}
+.cf-field-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+}
+.cf-setting-note {
+  font-size: 11.6px;
+  line-height: 1.42;
+  color: rgba(235, 235, 245, 0.68);
+}
+.cf-copy-pill {
+  width: 100%;
+  margin-top: 0;
+  gap: 6px;
+}
+.cf-copy-pill .auth-copy-pill-code {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0 !important;
+  text-align: left;
+}
+.cf-copy-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.94);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  padding: 2px 0;
+  outline: none;
+  cursor: pointer;
+}
+.cf-copy-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(235, 235, 245, 0.82);
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+}
+.cf-copy-iconbtn:hover { background: rgba(255, 255, 255, 0.15); color: #fff; }
+.start-bot-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 7px;
+  padding: 6px 6px 6px 11px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+}
+.start-bot-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.start-bot-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(10, 132, 255, 0.16);
+  border: 0.5px solid rgba(90, 200, 250, 0.38) !important;
+  color: #7cd2ff !important;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.start-bot-open:hover {
+  background: rgba(10, 132, 255, 0.26);
+  color: #b4e6ff !important;
+}
+.cf-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(48, 209, 88, 0.12);
+  border: 0.5px solid rgba(48, 209, 88, 0.34);
+  color: #8df0a6;
+  font-size: 11.5px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.cf-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #30d158;
+  box-shadow: 0 0 8px rgba(48, 209, 88, 0.7);
+}
+.cf-sync-card {
+  padding: 12px 14px;
+}
+.cf-sync-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  margin-bottom: 3px;
+}
+.cf-sync-desc {
+  font-size: 11.6px;
+  line-height: 1.42;
+  color: rgba(235, 235, 245, 0.62);
+  margin-bottom: 8px;
+}
+.cf-sync-card .cf-check-row {
+  margin: 0 0 10px;
+}
+.auth-wizard-item > div {
+  flex: 1;
+  min-width: 0;
+}
+#cfToStep2Btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  transform: none !important;
+}
+@media (max-width: 440px) {
+  .cf-stepper .auth-step-pill { padding: 6px 6px; font-size: 11px; }
+  .cf-stepper .auth-step-num { width: 17px; height: 17px; font-size: 10px; }
 }
 
 /* Batch update: Desktop horizontal scroll arrows & drag, Sort button, Smart-collapsed Cloudflare setup */

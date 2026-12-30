@@ -435,6 +435,7 @@ async function switchLanguage(nextLang) {
   if ($("cfSyncTokenInput") && _cfHasSavedToken && !$("cfSyncTokenInput").value) {
     $("cfSyncTokenInput").placeholder = t("cf.tokenSavedPlaceholder");
   }
+  syncCloudWizardDynamicLabels();
   if ($("mobileSelectBtn") && state.selectMode) {
     $("mobileSelectBtn").textContent = t("topbar.done");
   }
@@ -5762,6 +5763,12 @@ async function restoreBackupFile(fileOrFiles) {
 
 let _cfPollTimer = null;
 let _cfHasSavedToken = false;
+let _cfDeployOpened = false;
+let _cfForceWizard = false;
+let _cfWizardStep = 1;
+let _cfLastConnected = false;
+let _cfLastSync = null;
+let _cfBotUsername = "";
 
 function stopCloudSyncPolling() {
   if (_cfPollTimer) {
@@ -5770,8 +5777,90 @@ function stopCloudSyncPolling() {
   }
 }
 
+function getCloudSyncButtonLabel(sync, isConnectedView) {
+  if (sync && (sync.paused_quota || sync.phase === "stopped")) {
+    return t("cf.syncResumeBtn");
+  }
+  return isConnectedView ? t("cf.syncNowBtn") : t("cf.syncStartBtn");
+}
+
+function syncCloudDeployBtnUI() {
+  const btn = $("cfDeployBtn");
+  const txt = $("cfDeployBtnText");
+  const icon = $("cfDeployBtnIcon");
+  const nextBtn = $("cfToStep2Btn");
+  const unlocked = Boolean(_cfDeployOpened || _cfForceWizard || _cfHasSavedToken);
+  if (btn) btn.classList.toggle("is-opened", _cfDeployOpened);
+  if (txt) txt.textContent = _cfDeployOpened ? t("cf.deployOpened") : t("cf.deployBtn");
+  if (icon) icon.classList.toggle("hidden", _cfDeployOpened);
+  if (nextBtn) {
+    nextBtn.disabled = !unlocked;
+    nextBtn.classList.toggle("btn-primary", unlocked);
+  }
+}
+
+function applyCloudBotUsername(username) {
+  const clean = String(username || "").trim().replace(/^@+/, "");
+  _cfBotUsername = clean;
+  const label = $("cfBotUsernameLabel");
+  const openBtn = $("cfOpenBotBtn");
+  if (label) label.textContent = clean ? `@${clean}` : t("auth.botPlaceholder");
+  if (openBtn) {
+    if (clean) {
+      openBtn.href = `https://t.me/${clean}`;
+      openBtn.classList.remove("hidden");
+    } else {
+      openBtn.href = "#";
+      openBtn.classList.add("hidden");
+    }
+  }
+}
+
+function setCloudWizardStep(step) {
+  const next = [1, 2, 3].includes(Number(step)) ? Number(step) : 1;
+  _cfWizardStep = next;
+  const unlocked = Boolean(_cfDeployOpened || _cfForceWizard || _cfHasSavedToken);
+  [1, 2, 3].forEach((i) => {
+    const pane = $(`cfStep${i}Pane`);
+    const pill = $(`cfStepPill${i}`);
+    const num = $(`cfStepPill${i}Num`);
+    if (pane) pane.classList.toggle("hidden", i !== next);
+    if (pill) {
+      pill.classList.toggle("active", i === next);
+      pill.classList.toggle("done", i < next);
+      pill.disabled = i > 1 && !unlocked && i > next;
+    }
+    if (num) num.textContent = i < next ? "✓" : String(i);
+  });
+}
+
+function syncCloudWizardDynamicLabels() {
+  syncCloudDeployBtnUI();
+  applyCloudBotUsername(_cfBotUsername);
+  const startBtn = $("cfSyncStartBtn");
+  const showConnected = Boolean(_cfLastConnected && !_cfForceWizard);
+  if (_cfLastSync) {
+    renderCloudSyncProgress(_cfLastSync);
+  } else if (startBtn) {
+    startBtn.textContent = getCloudSyncButtonLabel(_cfLastSync, showConnected);
+    startBtn.classList.toggle("btn-primary", !showConnected);
+  }
+  [
+    ["cfBotTokenPill", "cfCopyBotTokenLabel"],
+    ["cfChatIdPill", "cfCopyChatIdLabel"],
+    ["cfSiteUrlPill", "cfCopySiteLinkLabel"],
+  ].forEach(([pillId, labelId]) => {
+    const pill = $(pillId);
+    const lbl = $(labelId);
+    if (pill && lbl) {
+      lbl.textContent = pill.classList.contains("copied") ? t("cf.copiedPill") : t("cf.copyBtn");
+    }
+  });
+}
+
 function renderCloudSyncProgress(sync) {
   if (!sync) return;
+  _cfLastSync = sync;
   const wrap = $("cfSyncProgressWrap");
   const msgEl = $("cfSyncMsg");
   const pctEl = $("cfSyncPct");
@@ -5781,16 +5870,20 @@ function renderCloudSyncProgress(sync) {
   const metaEl = $("cfSyncMeta");
 
   const running = Boolean(sync.running);
+  const showConnected = Boolean(_cfLastConnected && !_cfForceWizard);
   if (startBtn) {
     startBtn.disabled = running;
-    startBtn.textContent = (sync.paused_quota || sync.phase === "stopped")
-      ? t("cf.syncResumeBtn")
-      : t("cf.syncStartBtn");
+    startBtn.textContent = getCloudSyncButtonLabel(sync, showConnected);
+    startBtn.classList.toggle("btn-primary", !showConnected);
   }
   if (stopBtn) stopBtn.classList.toggle("hidden", !running);
 
-  if (wrap && (running || sync.message || sync.error)) {
-    wrap.classList.remove("hidden");
+  if (wrap) {
+    if (running || sync.message || sync.error) {
+      wrap.classList.remove("hidden");
+    } else {
+      wrap.classList.add("hidden");
+    }
   }
   if (msgEl) msgEl.textContent = sync.message || sync.error || "";
   const pct = Math.max(0, Math.min(100, Number(sync.percent || 0)));
@@ -5798,11 +5891,22 @@ function renderCloudSyncProgress(sync) {
   if (fillEl) fillEl.style.width = `${pct}%`;
 
   if (metaEl) {
-    if ((sync.last_item_id || 0) > 0 || (sync.last_thumb_id || 0) > 0) {
-      metaEl.textContent = t("cf.savedMeta", {
-        itemId: sync.last_item_id || 0,
-        thumbId: sync.last_thumb_id || 0,
+    if (!showConnected) {
+      metaEl.textContent = "";
+    } else if (sync.paused_quota || sync.phase === "stopped") {
+      metaEl.textContent = t("cf.savedMetaPaused");
+    } else if ((sync.last_sync_ts || 0) > 0) {
+      const lang = window.I18N && window.I18N.getLang ? window.I18N.getLang() : "ru";
+      const d = new Date(Number(sync.last_sync_ts) * 1000);
+      const formatted = d.toLocaleString(lang === "en" ? "en-US" : "ru-RU", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
       });
+      metaEl.textContent = t("cf.savedMeta", { date: formatted });
+    } else if ((sync.last_item_id || 0) > 0 || (sync.last_thumb_id || 0) > 0) {
+      metaEl.textContent = t("cf.savedMetaNoDate");
     } else {
       metaEl.textContent = "";
     }
@@ -5829,15 +5933,16 @@ function startCloudSyncPolling() {
   }, 850);
 }
 
-async function copyFieldText(value) {
+async function copyFieldText(value, pillEl = null, labelEl = null) {
   const txt = String(value || "").trim();
   if (!txt) {
     showToast(t("cf.emptyVal"));
     return;
   }
+  let ok = false;
   try {
     await navigator.clipboard.writeText(txt);
-    showToast(t("cf.copied"));
+    ok = true;
   } catch (_) {
     const tmp = document.createElement("textarea");
     tmp.value = txt;
@@ -5845,25 +5950,63 @@ async function copyFieldText(value) {
     tmp.style.opacity = "0";
     document.body.appendChild(tmp);
     tmp.select();
-    try { document.execCommand("copy"); } catch (__) {}
+    try { ok = document.execCommand("copy"); } catch (__) {}
     document.body.removeChild(tmp);
-    showToast(t("cf.copied"));
+  }
+  if (!ok) {
+    showToast(t("cf.copyErr"));
+    return;
+  }
+  showToast(t("cf.copied"));
+  if (pillEl && labelEl) {
+    pillEl.classList.add("copied");
+    labelEl.textContent = t("cf.copiedPill");
+    clearTimeout(pillEl._copyTimer);
+    pillEl._copyTimer = setTimeout(() => {
+      pillEl.classList.remove("copied");
+      labelEl.textContent = t("cf.copyBtn");
+    }, 1700);
   }
 }
 
 function syncCloudPaneLayout(isConnected) {
+  _cfLastConnected = Boolean(isConnected);
+  const showConnected = Boolean(_cfLastConnected && !_cfForceWizard);
   const connectedCard = $("cfConnectedCard");
+  const syncCard = $("cfSyncCard");
+  const installDetails = $("cfInstallDetails");
   const setupDetails = $("cfSetupDetails");
+  const setupWizard = $("cfSetupWizard");
   const syncControls = $("cfSyncControlsWrap");
+  const autoSyncRow = $("cfAutoSyncRow");
   const connectedSlot = $("cfConnectedSyncSlot");
   const setupSlot = $("cfSetupSyncSlot");
-  if (connectedCard) connectedCard.classList.toggle("hidden", !isConnected);
-  if (setupDetails) setupDetails.open = !isConnected;
+  const startBtn = $("cfSyncStartBtn");
+
+  if (connectedCard) connectedCard.classList.toggle("hidden", !showConnected);
+  if (syncCard) syncCard.classList.toggle("hidden", !showConnected);
+  if (installDetails) installDetails.classList.toggle("hidden", !showConnected);
+  if (setupDetails) {
+    setupDetails.classList.toggle("hidden", !showConnected);
+    if (showConnected) setupDetails.open = false;
+  }
+  if (setupWizard) setupWizard.classList.toggle("hidden", showConnected);
+  if (autoSyncRow) autoSyncRow.classList.toggle("hidden", !showConnected);
   if (syncControls) {
-    const targetSlot = isConnected ? connectedSlot : setupSlot;
+    const targetSlot = showConnected ? connectedSlot : setupSlot;
     if (targetSlot && syncControls.parentElement !== targetSlot) {
       targetSlot.appendChild(syncControls);
     }
+  }
+  if (_cfLastSync) {
+    renderCloudSyncProgress(_cfLastSync);
+  } else if (startBtn) {
+    startBtn.textContent = getCloudSyncButtonLabel(_cfLastSync, showConnected);
+    startBtn.classList.toggle("btn-primary", !showConnected);
+  }
+  if (!showConnected) {
+    syncCloudDeployBtnUI();
+    setCloudWizardStep(_cfWizardStep);
   }
 }
 
@@ -5917,6 +6060,7 @@ async function loadCloudConfigPane() {
     }
     if ($("cfBotTokenVal")) $("cfBotTokenVal").value = data.bot_token || "";
     if ($("cfChatIdVal")) $("cfChatIdVal").value = data.chat_id || "";
+    applyCloudBotUsername(data.bot_username || "");
     if ($("cfSiteUrlInput") && document.activeElement !== $("cfSiteUrlInput")) {
       $("cfSiteUrlInput").value = data.cloud_url || "";
     }
@@ -5924,6 +6068,7 @@ async function loadCloudConfigPane() {
     _cfHasSavedToken = Boolean(data.has_sync_token);
     const isConnected = Boolean(String(effectiveUrl).trim() && _cfHasSavedToken);
     updateLocalCloudQrPreview(effectiveUrl);
+    renderCloudSyncProgress(data.sync);
     syncCloudPaneLayout(isConnected);
     if ($("cfSyncTokenInput")) {
       $("cfSyncTokenInput").placeholder = _cfHasSavedToken
@@ -5931,14 +6076,13 @@ async function loadCloudConfigPane() {
         : t("cf.syncTokenPlaceholder");
     }
     if ($("cfAutoSyncCheck")) $("cfAutoSyncCheck").checked = Boolean(data.cloud_auto_sync);
-    renderCloudSyncProgress(data.sync);
     if (data.sync && data.sync.running) startCloudSyncPolling();
   } catch (e) {
     showToast(e.message || "Error");
   }
 }
 
-async function saveCloudConfigQuiet() {
+async function saveCloudConfigQuiet({ stayInWizard = false } = {}) {
   const payload = {
     cloud_url: ($("cfSiteUrlInput")?.value || "").trim(),
     cloud_sync_token: ($("cfSyncTokenInput")?.value || "").trim(),
@@ -5957,7 +6101,9 @@ async function saveCloudConfigQuiet() {
     }
     const effectiveUrl = res.cloud_url || payload.cloud_url;
     updateLocalCloudQrPreview(effectiveUrl);
-    syncCloudPaneLayout(Boolean(String(effectiveUrl || "").trim() && _cfHasSavedToken));
+    if (!stayInWizard) {
+      syncCloudPaneLayout(Boolean(String(effectiveUrl || "").trim() && _cfHasSavedToken));
+    }
   }
   return res;
 }
@@ -5979,6 +6125,7 @@ function updateQrModalView() {
   }
   if (cloudInfoPane) cloudInfoPane.classList.add("hidden");
   if (cloudPane) cloudPane.classList.remove("hidden");
+  _cfForceWizard = false;
   loadCloudConfigPane();
 }
 
@@ -6013,7 +6160,11 @@ function bindEvents() {
   }
   syncSortOrderUI();
   if ($("cfCopySiteLinkBtn")) {
-    $("cfCopySiteLinkBtn").onclick = () => copyFieldText($("cfLocalSiteLink")?.textContent || "");
+    $("cfCopySiteLinkBtn").onclick = () => copyFieldText(
+      $("cfLocalSiteLink")?.textContent || "",
+      $("cfSiteUrlPill"),
+      $("cfCopySiteLinkLabel"),
+    );
   }
   window.addEventListener("scroll", scheduleScrollDateUpdate, { passive: true });
   document.addEventListener("scroll", scheduleScrollDateUpdate, { capture: true, passive: true });
@@ -6772,17 +6923,76 @@ function bindEvents() {
       btn.setAttribute("aria-pressed", show ? "true" : "false");
     };
   }
-  if ($("cfCopyBotTokenBtn")) $("cfCopyBotTokenBtn").onclick = () => copyFieldText($("cfBotTokenVal")?.value);
-  if ($("cfCopyChatIdBtn")) $("cfCopyChatIdBtn").onclick = () => copyFieldText($("cfChatIdVal")?.value);
+  if ($("cfDeployBtn")) {
+    $("cfDeployBtn").onclick = () => {
+      _cfDeployOpened = true;
+      syncCloudDeployBtnUI();
+      setCloudWizardStep(_cfWizardStep);
+    };
+  }
+  [1, 2, 3].forEach((s) => {
+    const pill = $(`cfStepPill${s}`);
+    if (pill) {
+      pill.onclick = () => {
+        if (pill.disabled) return;
+        setCloudWizardStep(s);
+      };
+    }
+  });
+  if ($("cfToStep2Btn")) {
+    $("cfToStep2Btn").onclick = () => {
+      if ($("cfToStep2Btn").disabled) return;
+      setCloudWizardStep(2);
+    };
+  }
+  if ($("cfBackToStep1Btn")) $("cfBackToStep1Btn").onclick = () => setCloudWizardStep(1);
+  if ($("cfToStep3Btn")) $("cfToStep3Btn").onclick = () => setCloudWizardStep(3);
+  if ($("cfBackToStep2Btn")) $("cfBackToStep2Btn").onclick = () => setCloudWizardStep(2);
+  if ($("cfOpenWizardAgainBtn")) {
+    $("cfOpenWizardAgainBtn").onclick = () => {
+      _cfForceWizard = true;
+      _cfDeployOpened = false;
+      _cfWizardStep = 1;
+      syncCloudPaneLayout(_cfLastConnected);
+    };
+  }
+  if ($("cfCopyBotTokenBtn")) {
+    $("cfCopyBotTokenBtn").onclick = () => copyFieldText(
+      $("cfBotTokenVal")?.value,
+      $("cfBotTokenPill"),
+      $("cfCopyBotTokenLabel"),
+    );
+  }
+  if ($("cfBotTokenVal")) {
+    $("cfBotTokenVal").onclick = () => copyFieldText(
+      $("cfBotTokenVal")?.value,
+      $("cfBotTokenPill"),
+      $("cfCopyBotTokenLabel"),
+    );
+  }
+  if ($("cfCopyChatIdBtn")) {
+    $("cfCopyChatIdBtn").onclick = () => copyFieldText(
+      $("cfChatIdVal")?.value,
+      $("cfChatIdPill"),
+      $("cfCopyChatIdLabel"),
+    );
+  }
+  if ($("cfChatIdVal")) {
+    $("cfChatIdVal").onclick = () => copyFieldText(
+      $("cfChatIdVal")?.value,
+      $("cfChatIdPill"),
+      $("cfCopyChatIdLabel"),
+    );
+  }
   if ($("cfSiteUrlInput")) {
     $("cfSiteUrlInput").oninput = () => updateLocalCloudQrPreview($("cfSiteUrlInput")?.value);
     $("cfSiteUrlInput").onchange = () => {
       updateLocalCloudQrPreview($("cfSiteUrlInput")?.value);
-      saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
+      saveCloudConfigQuiet({ stayInWizard: true }).catch((e) => { if (e && e.message) showToast(e.message, 4000); });
     };
   }
   if ($("cfSyncTokenInput")) {
-    $("cfSyncTokenInput").onchange = () => saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
+    $("cfSyncTokenInput").onchange = () => saveCloudConfigQuiet({ stayInWizard: true }).catch((e) => { if (e && e.message) showToast(e.message, 4000); });
   }
   if ($("cfAutoSyncCheck")) {
     $("cfAutoSyncCheck").onchange = () => saveCloudConfigQuiet().catch((e) => { if (e && e.message) showToast(e.message, 4000); });
@@ -6794,6 +7004,7 @@ function bindEvents() {
       if (!siteUrl) { showToast(t("cf.needUrl")); return; }
       if (!rawTok && !_cfHasSavedToken) { showToast(t("cf.needToken")); return; }
       try {
+        _cfForceWizard = false;
         await saveCloudConfigQuiet();
         const res = await api("/api/cloud/sync/start", { method: "POST" });
         if (res && res.sync) renderCloudSyncProgress(res.sync);

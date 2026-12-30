@@ -184,8 +184,23 @@ async function loadCloudInfoCard(fallbackUrl) {
     if (whEl) whEl.textContent = (e && e.message) || t("cloud.webhookErr");
   }
 
-  if ($("copyCloudUrlBtn")) $("copyCloudUrlBtn").onclick = () => copyCloudInput(urlInput);
-  if ($("copyCloudTokenBtn")) $("copyCloudTokenBtn").onclick = () => copyCloudInput(tokenInput);
+  const copyWithFeedback = (inp, pill, label) => {
+    if (!inp) return;
+    if (typeof copyFieldText === "function") {
+      copyFieldText(inp.value, pill, label);
+    } else {
+      copyCloudInput(inp);
+    }
+  };
+  if ($("copyCloudUrlBtn")) $("copyCloudUrlBtn").onclick = () => copyWithFeedback(urlInput, $("cloudUrlPill"), $("copyCloudUrlLabel"));
+  if (urlInput) urlInput.onclick = () => copyWithFeedback(urlInput, $("cloudUrlPill"), $("copyCloudUrlLabel"));
+  if ($("copyCloudTokenBtn")) $("copyCloudTokenBtn").onclick = () => copyWithFeedback(tokenInput, $("cloudTokenPill"), $("copyCloudTokenLabel"));
+  if (tokenInput) tokenInput.onclick = () => copyWithFeedback(tokenInput, $("cloudTokenPill"), $("copyCloudTokenLabel"));
+
+  const hasItems = Number(typeof state !== "undefined" && state ? (state.totalItems || (state.items && state.items.length) || 0) : 0) > 0;
+  if ($("qrModalTitle")) {
+    $("qrModalTitle").textContent = hasItems ? t("qr.titleCloud") : t("cloud.syncTitle");
+  }
 
   const siteUrl = (urlInput && urlInput.value) || fallbackUrl || window.location.origin;
   const qrWrap = $("cloudSiteQrWrap");
@@ -193,7 +208,7 @@ async function loadCloudInfoCard(fallbackUrl) {
   if (qrWrap && qrImg) {
     const cleanUrl = /^https?:\/\//i.test(String(siteUrl || "").trim()) ? String(siteUrl).trim() : "";
     const qrSrc = cleanUrl ? buildCloudQrSvgDataUrl(cleanUrl) : "";
-    if (qrSrc) {
+    if (qrSrc && hasItems) {
       qrImg.src = qrSrc;
       qrWrap.classList.remove("hidden");
     } else {
@@ -206,11 +221,12 @@ async function loadCloudInfoCard(fallbackUrl) {
       (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
       || window.navigator.standalone === true
     );
-    hintsBox.classList.toggle("hidden", isStandalonePwa);
+    hintsBox.classList.toggle("hidden", isStandalonePwa || !hasItems);
+    if (hasItems) hintsBox.open = false;
   }
   const connectDetails = $("cloudConnectDetails");
   if (connectDetails) {
-    const hasItems = Number(typeof state !== "undefined" && state ? (state.totalItems || (state.items && state.items.length) || 0) : 0) > 0;
+    connectDetails.classList.toggle("hidden", hasItems);
     connectDetails.open = !hasItems;
   }
 
@@ -593,16 +609,47 @@ function buildCloudQrSvgDataUrl(text) {
   const m = computeQrMatrix(text, null);
   if (!m || !m.length) return "";
   const n = m.length;
-  const q = 4;
+  const q = 2.2;
   const size = n + q * 2;
-  const parts = [];
+  const rrect = (x, y, w, h, r) => {
+    const cr = Math.min(r, w / 2, h / 2);
+    const f = (v) => Number(v.toFixed(3));
+    return `M${f(x + cr)} ${f(y)}h${f(w - cr * 2)}a${f(cr)} ${f(cr)} 0 0 1 ${f(cr)} ${f(cr)}v${f(h - cr * 2)}a${f(cr)} ${f(cr)} 0 0 1 ${f(-cr)} ${f(cr)}h${f(-(w - cr * 2))}a${f(cr)} ${f(cr)} 0 0 1 ${f(-cr)} ${f(-cr)}v${f(-(h - cr * 2))}a${f(cr)} ${f(cr)} 0 0 1 ${f(cr)} ${f(-cr)}z`;
+  };
+  const isInFinder = (r, c) =>
+    (r < 7 && c < 7) ||
+    (r < 7 && c >= n - 7) ||
+    (r >= n - 7 && c < 7);
+
+  const eyeParts = [];
+  const eyes = [
+    [0, 0],
+    [0, n - 7],
+    [n - 7, 0],
+  ];
+  for (const [er, ec] of eyes) {
+    const x = ec + q;
+    const y = er + q;
+    // Outer 7x7 rounded ring (evenodd cutout) + inner 3x3 rounded square
+    eyeParts.push(rrect(x, y, 7, 7, 1.9));
+    eyeParts.push(rrect(x + 1, y + 1, 5, 5, 1.15));
+    eyeParts.push(rrect(x + 2, y + 2, 3, 3, 0.95));
+  }
+
+  const dotParts = [];
+  const s = 0.88;
+  const off = (1 - s) / 2;
   for (let r = 0; r < n; r++) {
     const row = m[r];
     for (let c = 0; c < n; c++) {
-      if (row[c]) parts.push(`M${c + q} ${r + q}h1v1h-1z`);
+      if (row[c] && !isInFinder(r, c)) {
+        dotParts.push(rrect(c + q + off, r + q + off, s, s, 0.28));
+      }
     }
   }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#ffffff"/><path fill="#000000" d="${parts.join("")}"/></svg>`;
+
+  const fg = "#111827";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}"><rect width="100%" height="100%" rx="2.4" fill="#ffffff"/><path fill="${fg}" fill-rule="evenodd" d="${eyeParts.join("")}"/><path fill="${fg}" d="${dotParts.join("")}"/></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 

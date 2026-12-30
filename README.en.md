@@ -210,17 +210,18 @@ Open your gallery from your phone anywhere — even when your computer is turned
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)
 
-1. On your **computer**, click the **Phone** button in the top bar.
-2. Click **[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)** *(above or inside the **Phone** window)* → connect GitHub and Cloudflare → fill in 4 fields:
-   - `BOT_TOKEN` — copy from the **Phone** window;
-   - `CHAT_ID` — copy from the same window *(starts with `-100`)*;
-   - `OWNER_PHONE` — your number with country code (e.g. `+15551234567`);
-   - `OWNER_TG_ID` — **digits only** Telegram ID (from [@userinfobot](https://t.me/userinfobot)).
+1. On your **computer**, click the **Phone** button in the top bar — a 3-step wizard opens (**Create site → Settings → Connect**).
+2. **Step 1 (Create site):** click **Open Cloudflare ↗** *(above or inside the wizard)* → on Cloudflare, sign in to a free account, connect **GitHub**, and tick **Create private Git repository** (to keep your copy private).
+3. **Step 2 (Settings):** fill in 4 fields on Cloudflare:
+   - `BOT_TOKEN` — copy from the wizard;
+   - `CHAT_ID` — copy from the same step *(starts with `-100`)*;
+   - `OWNER_PHONE` — your phone with `+` (e.g. `+15551234567`);
+   - `OWNER_TG_ID` — **digits only** (get it instantly in [@userinfobot](https://t.me/userinfobot)).
    - All other secrets, both D1 databases (`DB` and `THUMBS_DB`), and bot login are configured automatically.
-3. **Open your bot DM in Telegram and tap `Start`** — without it, login buttons can't be sent.
-4. Open your `*.workers.dev` site → sign in with your phone number and confirm in Telegram → click **Connect Computer (Connection Code)** *(if the library is no longer empty, open the site on desktop and click **Phone** in the top bar)*.
-5. Paste the site URL and code into the **Phone** window on your PC → **Send to Site**.
-   - The app transfers **only metadata and `400px` previews** (originals are already in Telegram) and shows a **QR code** for your site. Tapping a photo smoothly loads the full original from Telegram on top (up to 20 MB).
+   - Click **Deploy** on Cloudflare and, while the site launches (~1 min), click **Open bot ↗** in the wizard and tap **`Start`** — without it, login buttons can't be sent.
+4. **Step 3 (Connect):** on Cloudflare, open your new site link (`.workers.dev`) → sign in with your phone number and confirm in Telegram → click **Connect Computer (Connection Code)** *(if the site already has photos, click **Phone** in the top bar)*.
+5. Copy the site URL and code into the wizard on your PC → **Connect & sync to site**.
+   - The app transfers **only the photo list and `400px` previews** (originals are already in Telegram) and shows a **QR code** for your site with a **Site updates** card. Tapping a photo smoothly loads the full original from Telegram on top (up to 20 MB).
    - On your phone: **Share → Add to Home Screen** for full-screen mode.
 
 > **Keeping phone and computer in sync:** upload large archives from your PC. Your site then runs without your computer — everything you do on your phone (favorites, tags, albums, 24h Trash, new photos) auto-saves to the **`Backup`** topic (`tg_cloud_phone_backup_*.json.gz`) and pulls into your PC app next time it runs.  

@@ -2249,6 +2249,7 @@ async def api_cloud_get_config(request: Request) -> Dict[str, Any]:
     return {
         "ok": True,
         "bot_token": cfg.get("bot_token") or "",
+        "bot_username": str(cfg.get("bot_username") or "").strip().lstrip("@"),
         "chat_id": str(cfg.get("bot_chat_id") or ""),
         "owner_phone": cfg.get("cloud_owner_phone") or "",
         "owner_tg_id": cfg.get("cloud_owner_tg_id") or "",

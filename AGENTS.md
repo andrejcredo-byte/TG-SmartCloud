@@ -32,8 +32,8 @@ Send the user to click **Deploy to Cloudflare**:
 `https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud`
 
 Cloudflare automatically copies `cloud/` to the user's GitHub (they can pick **Create private Git repository**), creates the two D1 databases (`DB` and `THUMBS_DB`), and asks for exactly 4 fields (defined in `cloud/package.json`):
-- `BOT_TOKEN` — copy from the **Phone → Cloudflare** tab in the local app
-- `CHAT_ID` — copy from the same tab (starts with `-100`)
+- `BOT_TOKEN` — copy from the **Phone** window (3-step Cloudflare wizard, Step 2) in the local app
+- `CHAT_ID` — copy from the same step (starts with `-100`)
 - `OWNER_PHONE` — user's phone number with country code (e.g. `+15551234567`)
 - `OWNER_TG_ID` — numeric Telegram User ID from `@userinfobot` (digits only, not `@username`)
 
@@ -65,7 +65,7 @@ Run from inside `cloud/` in this **exact** order:
 ## 3. First Login & Sync (never skip)
 1. **Tell the user to open their bot chat in Telegram and tap `Start` BEFORE logging in on the website.** Without this, Telegram cannot send the login confirmation button.
 2. User opens `https://<worker>.workers.dev/`, enters `OWNER_PHONE`, and confirms via the button in Telegram.
-3. On the website, click **Connect Computer (Connection Code)** right on the empty welcome screen *(or **Phone** on desktop / `⋯ → Phone / Connection Code` on mobile)*, copy the **site URL** and **Connection Code** into the local app (**Phone → Cloudflare** tab), and click **Send to site**.
+3. On the website, click **Connect Computer (Connection Code)** right on the empty welcome screen *(if the site already has photos, click **Phone** in the top bar on desktop)*, copy the **site URL** and **Connection Code** into the **Phone** window in the local app (Step 3), and click **Connect & sync to site**.
 
 ## 4. Strict DO NOTs
 - **NEVER** propose or configure `api_id` / `api_hash`, MTProto, Telethon, or a local `telegram-bot-api` server (Bot Token only).
