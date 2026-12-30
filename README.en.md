@@ -106,8 +106,6 @@ Download [**`TG-SmartCloud.zip`**](https://github.com/andrejcredo-byte/TG-SmartC
    - ✅ **Delete Messages**
 8. Click **Check & open gallery**.
 
-> **Error 400 when reconnecting?** Telegram only keeps bot updates for 24 hours — send any message in any topic (e.g. `General`) and connect again.
-
 ---
 
 ## 📥 Uploading Photos & Videos
@@ -192,6 +190,7 @@ Telegram Bot API limits: upload — **up to 50 MB** (app uses a ~47–49 MB safe
 - **Why do messenger images or old scans have odd dates?** They lack EXIF — the app tries the filename or folder year first, then falls back to the earliest file timestamp on disk.
 - **How do I export the entire archive back?** Up to 20 MB — straight from the gallery (including ZIP with dates preserved). For the entire archive including large videos, use **Telegram Desktop → `•••` → Export chat history**.
 - **Do I need to remove empty Telegram topics manually?** No, they are cleaned up automatically.
+- **Error 400 when reconnecting:** Telegram only keeps bot updates for 24 hours — send any message in `General` and connect again.
 - **Disclaimer:** Telegram offers no guarantee of permanent storage. Keep a second copy of irreplaceable archives on an external drive.
 
 </details>
