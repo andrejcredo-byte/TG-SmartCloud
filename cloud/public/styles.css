@@ -3734,9 +3734,13 @@ details.inbox-details[open] > summary::after { transform: rotate(180deg); }
 .hscroll-wrap > .memories-row {
   flex: 1;
   min-width: 0;
-  cursor: grab;
+  cursor: default;
   user-select: none;
   -webkit-user-select: none;
+}
+.hscroll-wrap > .years-bar.is-scrollable,
+.hscroll-wrap > .memories-row.is-scrollable {
+  cursor: grab;
 }
 .hscroll-wrap > .years-bar.is-dragging,
 .hscroll-wrap > .memories-row.is-dragging {

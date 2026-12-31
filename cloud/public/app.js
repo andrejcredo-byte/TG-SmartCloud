@@ -1232,6 +1232,7 @@ function bindHorizontalDesktopScroll(el) {
   const updateArrows = () => {
     const isHidden = el.classList.contains("hidden");
     const overflow = !isHidden && el.scrollWidth > el.clientWidth + 2;
+    el.classList.toggle("is-scrollable", overflow);
     const canPrev = overflow && el.scrollLeft > 2;
     const canNext = overflow && el.scrollLeft < el.scrollWidth - el.clientWidth - 2;
     prevBtn.classList.toggle("hidden", !canPrev);
