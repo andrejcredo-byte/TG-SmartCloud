@@ -7,7 +7,7 @@
 # Telegram Gallery
 
 **Free, unlimited photo & video gallery in Apple Photos style — an alternative to iCloud, Google Photos, and Yandex Disk**  
-Works as a web app and installs to your phone's home screen in one tap — no App Store or Google Play needed  
+Works as a web app without App Store or Google Play  
 *Original photos & videos are stored in your private Telegram group*
 
 <p>
