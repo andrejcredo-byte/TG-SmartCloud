@@ -349,7 +349,7 @@ def reset_database_safely(archive_dir: Path) -> Optional[Path]:
 
 
 def validate_backup_sqlite(src_path: Path) -> Dict[str, Any]:
-    """Validates that src_path is an intact, safe TG SmartCloud SQLite database."""
+    """Validates that src_path is an intact, safe Telegram Gallery SQLite database."""
     from .i18n import bt
 
     if not src_path.is_file():

@@ -6,7 +6,7 @@ set "PYTHONIOENCODING=utf-8"
 cd /d "%~dp0"
 
 echo ============================================================
-echo                  TG SmartCloud - Windows
+echo                  Telegram Gallery - Windows
 echo ============================================================
 echo.
 
@@ -19,8 +19,8 @@ if not exist "data\old_databases" mkdir "data\old_databases"
 
 echo "%CD%" | findstr /I "Downloads Загрузки OneDrive YandexDisk iCloud Dropbox" >nul
 if not errorlevel 1 (
-    echo [WARNING] TG SmartCloud was launched from Downloads or a cloud-synced folder!
-    echo Move the TG-SmartCloud folder to a permanent location ^(e.g. C:\TG-SmartCloud^)
+    echo [WARNING] Telegram Gallery was launched from Downloads or a cloud-synced folder!
+    echo Move the Telegram Gallery folder to a permanent location ^(e.g. C:\Telegram-Gallery^)
     echo and keep it safe - it stores your database and preview cache ^(~2-4 GB per ~150 GB archive^).
     echo.
 )
@@ -167,7 +167,7 @@ REM Warn if folder path contains Cyrillic/non-ASCII characters
 if errorlevel 1 (
     echo [WARNING] The folder path contains non-ASCII characters:
     echo   "%CD%"
-    echo Moving the folder to C:\TG-SmartCloud is recommended for best stability.
+    echo Moving the folder to C:\Telegram-Gallery is recommended for best stability.
     echo.
 )
 
@@ -179,19 +179,19 @@ if exist "data\.launcher_port.tmp" (
     del /q "data\.launcher_port.tmp" >nul 2>&1
 )
 
-REM 3. Check if TG SmartCloud is already running via lightweight /api/ping (bypassing VPN/proxy!)
+REM 3. Check if Telegram Gallery is already running via lightweight /api/ping (bypassing VPN/proxy!)
 set "ALREADY_RUNNING=0"
 where curl.exe >nul 2>&1
 if not errorlevel 1 (
-    curl.exe --noproxy "*" -sf --max-time 2 "http://127.0.0.1:%PORT%/api/ping" 2>nul | findstr /C:"TG SmartCloud" >nul
+    curl.exe --noproxy "*" -sf --max-time 2 "http://127.0.0.1:%PORT%/api/ping" 2>nul | findstr /C:"Telegram Gallery" >nul
     if not errorlevel 1 set "ALREADY_RUNNING=1"
 ) else (
-    %PYTHON_CMD% -c "import urllib.request; op=urllib.request.build_opener(urllib.request.ProxyHandler({})); data=op.open('http://127.0.0.1:%PORT%/api/ping', timeout=2).read().decode('utf-8','ignore'); raise SystemExit(0 if 'TG SmartCloud' in data else 1)" >nul 2>&1
+    %PYTHON_CMD% -c "import urllib.request; op=urllib.request.build_opener(urllib.request.ProxyHandler({})); data=op.open('http://127.0.0.1:%PORT%/api/ping', timeout=2).read().decode('utf-8','ignore'); raise SystemExit(0 if 'Telegram Gallery' in data else 1)" >nul 2>&1
     if not errorlevel 1 set "ALREADY_RUNNING=1"
 )
 
 if "%ALREADY_RUNNING%"=="1" (
-    echo TG SmartCloud is already running on port %PORT%! Opening browser...
+    echo Telegram Gallery is already running on port %PORT%! Opening browser...
     start "" "http://127.0.0.1:%PORT%"
     exit /b 0
 )

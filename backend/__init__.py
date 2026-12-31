@@ -1,1 +1,1 @@
-# TG SmartCloud backend package
+# Telegram Gallery backend package

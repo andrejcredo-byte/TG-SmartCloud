@@ -267,7 +267,7 @@ async def lifespan(_app: FastAPI):
         _stop_windows_keepawake()
 
 
-app = FastAPI(title="TG SmartCloud", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Telegram Gallery", version="1.0.0", lifespan=lifespan)
 
 
 def _normalize_host_port(host_str: str) -> str:
@@ -479,7 +479,7 @@ class HeavyCopyBatchPayload(BaseModel):
 @app.get("/api/ping")
 async def api_ping() -> Dict[str, Any]:
     """Ultra-lightweight healthcheck for macOS/Windows launchers (zero disk scans or subprocesses)."""
-    return {"ok": True, "app_name": "TG SmartCloud"}
+    return {"ok": True, "app_name": "Telegram Gallery"}
 
 
 @app.get("/api/status")
@@ -503,7 +503,7 @@ async def api_status(request: Request) -> Dict[str, Any]:
     cloud_configured = bool(cloud_url and str(cfg.get("cloud_sync_token") or "").strip())
 
     return {
-        "app_name": "TG SmartCloud",
+        "app_name": "Telegram Gallery",
         "language": cfg.get("language") or "",
         "auth": auth,
         "platform": sys.platform,

@@ -265,7 +265,7 @@ class TestBackendDbAndTrash(unittest.TestCase):
 
     def test_server_module_imported_without_cors_wildcard(self):
         self.assertTrue(hasattr(server, "app"))
-        self.assertEqual(server.app.title, "TG SmartCloud")
+        self.assertEqual(server.app.title, "Telegram Gallery")
         # Ensure CORSMiddleware is not installed
         mw_names = [m.cls.__name__ for m in server.app.user_middleware]
         self.assertNotIn("CORSMiddleware", mw_names)

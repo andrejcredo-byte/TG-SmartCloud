@@ -48,7 +48,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "bot_username": "",
     "last_bot_chat_id": None,
     "last_bot_id": None,
-    "forum_title": "TG SmartCloud",
+    "forum_title": "Telegram Gallery",
     "move_after_upload": True,
     "delete_after_upload": False,
     "auto_detect_screenshots": True,
@@ -300,7 +300,7 @@ def format_telegram_topic_link(chat_id: Optional[int], topic_id: Optional[int]) 
 
 
 def get_install_location_warning(base_path: Optional[Path] = None) -> Optional[str]:
-    """Warns if TG SmartCloud is running from Downloads or a cloud-synced folder."""
+    """Warns if Telegram Gallery is running from Downloads or a cloud-synced folder."""
     p = str((base_path or BASE_DIR).resolve()).replace("\\", "/")
     parts = [part.casefold() for part in p.split("/") if part]
     low = p.casefold()

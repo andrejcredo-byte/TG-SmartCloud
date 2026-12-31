@@ -556,7 +556,7 @@ class TestChaosUploadsAndConcurrency(ChaosE2ETestBase):
 
         # GET /api/ping works fast; GET /api/status must NOT delete .AAE files (P1-3)
         aae_file = self._write_aged_file(config.INBOX_DIR / "IMG_1234.AAE", b"<plist></plist>", age_sec=30.0)
-        self.assertEqual(client.get("/api/ping").json()["app_name"], "TG SmartCloud")
+        self.assertEqual(client.get("/api/ping").json()["app_name"], "Telegram Gallery")
         st = client.get("/api/status")
         self.assertEqual(st.status_code, 200)
         self.assertTrue(aae_file.exists(), "GET /api/status must NOT mutate .AAE files!")

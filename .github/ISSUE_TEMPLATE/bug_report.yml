@@ -23,7 +23,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: "Версия TG SmartCloud (если знаете) / Version"
+      label: "Версия Telegram Gallery (если знаете) / Version"
       placeholder: "Например: v1.0.2"
 
   - type: textarea

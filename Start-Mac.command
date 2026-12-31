@@ -19,7 +19,7 @@ on_error() {
   local line="$1"
   echo ""
   echo "============================================================"
-  echo "  ERROR starting TG SmartCloud (line ${line})"
+  echo "  ERROR starting Telegram Gallery (line ${line})"
   echo "============================================================"
   echo "If the problem persists, check your internet/VPN and Python 3.10-3.14 from python.org."
   pause_and_exit 1
@@ -28,7 +28,7 @@ trap 'on_error $LINENO' ERR
 
 clear 2>/dev/null || true
 echo "============================================================"
-echo "                  TG SmartCloud - macOS"
+echo "                  Telegram Gallery - macOS"
 echo "============================================================"
 echo ""
 
@@ -36,8 +36,8 @@ mkdir -p inbox uploaded heavy_files data/thumbs data/video_cache data/old_databa
 
 case "$PROJECT_DIR" in
   */Downloads*|*/Загрузки*|*"Mobile Documents"*|*iCloud*|*OneDrive*|*YandexDisk*|*Yandex.Disk*|*Dropbox*)
-    echo "[WARNING] TG SmartCloud was launched from Downloads or a cloud-synced folder!"
-    echo "          Move the TG-SmartCloud folder to a permanent location (e.g. ~/TG-SmartCloud)"
+    echo "[WARNING] Telegram Gallery was launched from Downloads or a cloud-synced folder!"
+    echo "          Move the Telegram Gallery folder to a permanent location (e.g. ~/Telegram-Gallery)"
     echo "          and keep it safe — it stores your database and preview cache (~2-4 GB per ~150 GB archive)."
     echo ""
     ;;
@@ -165,10 +165,10 @@ if p.exists():
 print(port)
 ' 2>/dev/null || echo 8765)"
 
-# 3. Check if TG SmartCloud is already running via lightweight /api/ping (bypassing VPN/proxy!)
+# 3. Check if Telegram Gallery is already running via lightweight /api/ping (bypassing VPN/proxy!)
 PING_JSON="$(curl --noproxy "*" -sf --max-time 2 "http://127.0.0.1:${PORT}/api/ping" 2>/dev/null || true)"
-if echo "$PING_JSON" | grep -q '"TG SmartCloud"'; then
-  echo "TG SmartCloud is already running on port ${PORT}! Opening browser..."
+if echo "$PING_JSON" | grep -q '"Telegram Gallery"'; then
+  echo "Telegram Gallery is already running on port ${PORT}! Opening browser..."
   open "http://localhost:${PORT}"
   exit 0
 fi

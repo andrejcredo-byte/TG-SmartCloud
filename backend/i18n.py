@@ -63,11 +63,11 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "ru": {
         # Install location warnings
         "warn_downloads": (
-            "Программа запущена из папки «Загрузки». Перенесите всю папку TG-SmartCloud в постоянное место "
-            "(например, ~/TG-SmartCloud на Mac или C:\\TG-SmartCloud на Windows), чтобы не потерять кэш и базу при очистке «Загрузок»."
+            "Программа запущена из папки «Загрузки». Перенесите всю папку Telegram Gallery в постоянное место "
+            "(например, ~/Telegram-Gallery на Mac или C:\\Telegram-Gallery на Windows), чтобы не потерять кэш и базу при очистке «Загрузок»."
         ),
         "warn_cloud": (
-            "Программа запущена из облачной папки (iCloud / OneDrive / Яндекс.Диск). Перенесите TG-SmartCloud "
+            "Программа запущена из облачной папки (iCloud / OneDrive / Яндекс.Диск). Перенесите Telegram Gallery "
             "в обычную локальную папку на диске, иначе синхронизация облака может повредить базу данных."
         ),
 
@@ -76,7 +76,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "csrf_origin": "CSRF: запрещён запрос с внешнего источника (Origin).",
         "csrf_origin_null": "CSRF: запрещён запрос с Origin: null.",
         "csrf_bad_host": "CSRF: запрос с недопустимого адреса заблокирован.",
-        "local_only": "{action} доступно только с компьютера, на котором запущен TG SmartCloud (localhost).",
+        "local_only": "{action} доступно только с компьютера, на котором запущен Telegram Gallery (localhost).",
         "action_default": "Это действие",
         "action_connect": "Подключение бота",
         "action_logout": "Отключение бота",
@@ -250,7 +250,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "unnamed_file": "без имени",
 
         # Backup, restore, items, ZIP, albums
-        "backup_caption": "💾 Бэкап базы TG SmartCloud ({stamp})",
+        "backup_caption": "💾 Бэкап базы Telegram Gallery ({stamp})",
         "err_restore_busy": "Нельзя восстановить базу, пока идёт загрузка или разбор тяжёлых файлов. Дождитесь завершения.",
         "err_backup_too_big": "Файл бэкапа слишком большой (лимит 256 МБ).",
         "err_empty_upload": "Выбран пустой файл.",
@@ -266,11 +266,11 @@ STRINGS: Dict[str, Dict[str, str]] = {
             "Скачивание старых оригиналов через нового бота недоступно в Telegram — используйте кнопку «Открыть в Telegram»."
         ),
         "err_backup_not_found": "Файл бэкапа не найден.",
-        "err_backup_too_small": "Файл слишком маленький — это не база данных TG SmartCloud.",
+        "err_backup_too_small": "Файл слишком маленький — это не база данных Telegram Gallery.",
         "err_invalid_backup": "Файл не является базой SQLite (выберите tg_cloud_backup_*.db.gz или .db).",
         "err_invalid_phone_backup": "Файл мобильного бэкапа повреждён или имеет неверный формат.",
         "err_backup_corrupt": "Файл базы данных повреждён (PRAGMA quick_check не пройден).",
-        "err_backup_not_tg": "Это база SQLite, но не бэкап TG SmartCloud (нет таблиц items/topics).",
+        "err_backup_not_tg": "Это база SQLite, но не бэкап Telegram Gallery (нет таблиц items/topics).",
         "err_backup_items_cols": "Некорректная структура таблицы items (отсутствуют колонки: {cols}).",
         "err_backup_topics_cols": "Некорректная структура таблицы topics (отсутствуют колонки: {cols}).",
         "err_backup_unsafe_thumb": "Бэкап содержит небезопасный путь миниатюры (thumb_path) и отклонён.",
@@ -294,11 +294,11 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "en": {
         # Install location warnings
         "warn_downloads": (
-            "TG SmartCloud was launched from the Downloads folder. Move the entire TG-SmartCloud folder to a permanent location "
-            "(e.g., ~/TG-SmartCloud on Mac or C:\\TG-SmartCloud on Windows) so your thumbnails and database aren't lost when clearing Downloads."
+            "Telegram Gallery was launched from the Downloads folder. Move the entire Telegram Gallery folder to a permanent location "
+            "(e.g., ~/Telegram-Gallery on Mac or C:\\Telegram-Gallery on Windows) so your thumbnails and database aren't lost when clearing Downloads."
         ),
         "warn_cloud": (
-            "TG SmartCloud was launched from a cloud-synced folder (iCloud / OneDrive / Yandex Disk). Move TG-SmartCloud "
+            "Telegram Gallery was launched from a cloud-synced folder (iCloud / OneDrive / Yandex Disk). Move Telegram Gallery "
             "to a regular local folder on your drive so cloud sync doesn't corrupt the SQLite database."
         ),
 
@@ -307,7 +307,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "csrf_origin": "CSRF: external origin request blocked (Origin).",
         "csrf_origin_null": "CSRF: request with Origin: null blocked.",
         "csrf_bad_host": "CSRF: request with an untrusted Host header was blocked.",
-        "local_only": "{action} is only available on the computer running TG SmartCloud (localhost).",
+        "local_only": "{action} is only available on the computer running Telegram Gallery (localhost).",
         "action_default": "This action",
         "action_connect": "Connecting the bot",
         "action_logout": "Disconnecting the bot",
@@ -481,7 +481,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "unnamed_file": "unnamed",
 
         # Backup, restore, items, ZIP, albums
-        "backup_caption": "💾 TG SmartCloud database backup ({stamp})",
+        "backup_caption": "💾 Telegram Gallery database backup ({stamp})",
         "err_restore_busy": "Cannot restore the database while an upload or large-file sorting is running. Wait until it finishes.",
         "err_backup_too_big": "Backup file is too large (256 MB limit).",
         "err_empty_upload": "Selected file is empty.",
@@ -497,11 +497,11 @@ STRINGS: Dict[str, Dict[str, str]] = {
             "Downloading old originals through a new bot is blocked by Telegram — use “Open in Telegram”."
         ),
         "err_backup_not_found": "Backup file not found.",
-        "err_backup_too_small": "File is too small — not a TG SmartCloud database.",
+        "err_backup_too_small": "File is too small — not a Telegram Gallery database.",
         "err_invalid_backup": "This file is not a valid SQLite database (choose tg_cloud_backup_*.db.gz or .db).",
         "err_invalid_phone_backup": "Phone backup file is corrupted or has an invalid format.",
         "err_backup_corrupt": "Database file is corrupted (PRAGMA quick_check failed).",
-        "err_backup_not_tg": "This is a SQLite database, but not a TG SmartCloud backup (missing items/topics tables).",
+        "err_backup_not_tg": "This is a SQLite database, but not a Telegram Gallery backup (missing items/topics tables).",
         "err_backup_items_cols": "Invalid items table schema (missing columns: {cols}).",
         "err_backup_topics_cols": "Invalid topics table schema (missing columns: {cols}).",
         "err_backup_unsafe_thumb": "Backup contains an unsafe thumbnail path (thumb_path) and was rejected.",

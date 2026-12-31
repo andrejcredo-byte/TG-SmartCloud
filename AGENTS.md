@@ -1,12 +1,12 @@
-# TG SmartCloud — AI Agent Setup Guide (`AGENTS.md`)
+# Telegram Gallery — AI Agent Setup Guide (`AGENTS.md`)
 
-> **Scope:** Follow this guide when the user asks you to **install, set up, or deploy** TG SmartCloud (including the optional Cloudflare Worker site). If the user is asking to develop or modify the codebase, ignore this setup flow.
+> **Scope:** Follow this guide when the user asks you to **install, set up, or deploy** Telegram Gallery (including the optional Cloudflare Worker site). If the user is asking to develop or modify the codebase, ignore this setup flow.
 
 ## 0. Critical Rule: `git clone`, NOT ZIP (if Cloudflare is requested)
-- `TG-SmartCloud.zip` does **not** include the `cloud/` folder (it is excluded via `export-ignore` in `.gitattributes`).
+- `Telegram-Gallery.zip` does **not** include the `cloud/` folder (it is excluded via `export-ignore` in `.gitattributes`).
 - For a full setup including Cloudflare, **always** run `git clone` into a permanent folder:
-  - macOS: `~/TG-SmartCloud`
-  - Windows: `C:\TG-SmartCloud`
+  - macOS: `~/Telegram-Gallery`
+  - Windows: `C:\Telegram-Gallery`
 - **Never** install inside `Downloads/`, iCloud Drive, OneDrive, or Google Drive.
 
 ## 1. Local App + Telegram Bot (always do this first)
@@ -19,7 +19,7 @@
    - Turn on **Topics** in group settings **before** sending the first message.
    - Promote the bot to **Administrator** with **Manage Topics** and **Delete Messages** enabled.
    - Send any message (e.g. `Hi` or `1`) in the `General` topic, and pin `General`.
-   - Paste the token into the TG SmartCloud window and connect the bot.
+   - Paste the token into the Telegram Gallery window and connect the bot.
 3. **Timing tip:** recommend uploading photos and sorting any `>50 MB` videos on the PC **before** enabling Cloudflare, to avoid the Telegram `409` webhook/`getUpdates` conflict.
 
 ## 2. Optional Cloudflare Site (only if the user wants phone access everywhere)

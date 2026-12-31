@@ -2341,7 +2341,7 @@ button, input { font-family: inherit; }
 }
 
 
-/* TG SmartCloud Additions: Auth Steps, Wi-Fi Notice, Empty Map, Trash, QR Hints, Toast */
+/* Telegram Gallery Additions: Auth Steps, Wi-Fi Notice, Empty Map, Trash, QR Hints, Toast */
 .auth-steps-box {
   background: rgba(255, 255, 255, 0.045);
   border: 0.5px solid rgba(255, 255, 255, 0.12);

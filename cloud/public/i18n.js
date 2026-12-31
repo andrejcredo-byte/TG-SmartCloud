@@ -1,4 +1,4 @@
-/* TG SmartCloud lightweight i18n (RU / EN, zero dependencies) */
+/* Telegram Gallery lightweight i18n (RU / EN, zero dependencies) */
 (function (global) {
   "use strict";
 
@@ -45,7 +45,7 @@
       "auth.connectBtn": "Проверить и открыть галерею",
       "auth.connecting": "Проверяю группу и права...",
       "auth.tokenRequired": "Вставьте токен бота от @BotFather.",
-      "auth.connectFailed": "Не удалось связаться с программой TG SmartCloud. Проверьте, что окно запуска не закрыто.",
+      "auth.connectFailed": "Не удалось связаться с программой Telegram Gallery. Проверьте, что окно запуска не закрыто.",
       "auth.connected": "Подключено",
       "common.feedback": "Обратная связь",
 
@@ -616,7 +616,7 @@
       "auth.connectBtn": "Check & open gallery",
       "auth.connecting": "Checking group and permissions...",
       "auth.tokenRequired": "Paste the bot token from @BotFather.",
-      "auth.connectFailed": "Could not reach TG SmartCloud. Make sure the launcher window is still open.",
+      "auth.connectFailed": "Could not reach Telegram Gallery. Make sure the launcher window is still open.",
       "auth.connected": "Connected",
       "common.feedback": "Feedback",
 

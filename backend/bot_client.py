@@ -602,7 +602,7 @@ class TGBotManager:
                 "authorized": False,
                 "user": None,
                 "forum_id": chat_id,
-                "forum_title": cfg.get("forum_title", "TG SmartCloud"),
+                "forum_title": cfg.get("forum_title", "Telegram Gallery"),
             }
         return {
             "mode": "bot",
@@ -614,7 +614,7 @@ class TGBotManager:
                 "first_name": bt("bot_display_name", bot=(cfg.get("bot_username") or "bot")),
             },
             "forum_id": chat_id,
-            "forum_title": cfg.get("forum_title", "TG SmartCloud"),
+            "forum_title": cfg.get("forum_title", "Telegram Gallery"),
         }
 
     async def check_bot_token(self, token: str) -> Dict[str, Any]:
@@ -681,7 +681,7 @@ class TGBotManager:
                 pass
 
         chat_id: Optional[int] = None
-        chat_title = "TG SmartCloud"
+        chat_title = "Telegram Gallery"
         latest_update_id = 0
         saw_private_msg = False
         candidate_list: List[Tuple[int, str]] = []
@@ -2436,7 +2436,7 @@ class TGBotManager:
                                     files={
                                         "deleted_stub": (
                                             "deleted.txt",
-                                            b"Deleted via TG SmartCloud\n",
+                                            b"Deleted via Telegram Gallery\n",
                                             "text/plain",
                                         )
                                     },

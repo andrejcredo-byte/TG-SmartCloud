@@ -1,6 +1,6 @@
 {
-  "name": "TG SmartCloud",
-  "short_name": "TG SmartCloud",
+  "name": "Telegram Gallery",
+  "short_name": "Telegram Gallery",
   "description": "Personal photo & video gallery powered by Telegram",
   "start_url": "/",
   "display": "standalone",

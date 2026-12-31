@@ -638,7 +638,7 @@ export async function runCloudPhoneBackup(env, { force = false, expectedGen = nu
 
   const gzBytes = await gzipString(JSON.stringify(payloadObj));
   let topicId = await ensureBackupTopicId(env);
-  const caption = `📱 TG SmartCloud phone backup (${isoNow.slice(0, 16).replace("T", " ")} UTC)`;
+  const caption = `📱 Telegram Gallery phone backup (${isoNow.slice(0, 16).replace("T", " ")} UTC)`;
 
   const sendToTopic = async (tid) => {
     const fd = new FormData();

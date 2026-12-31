@@ -1,4 +1,4 @@
-// Cloudflare Worker / Pages API для TG SmartCloud (0 ₽, D1 + Telegram Bot API + Cache API)
+// Cloudflare Worker / Pages API для Telegram Gallery (0 ₽, D1 + Telegram Bot API + Cache API)
 
 import {
   getCloudBackupStatus,
@@ -65,7 +65,7 @@ const CLOUD_I18N = {
     locked15: "Слишком много неверных попыток. Вход заблокирован на 15 минут.",
     noToken: "Не передан токен",
     qrFail: "Не удалось сгенерировать QR-код",
-    tgLoginTitle: "🔐 Запрос на вход в TG SmartCloud\nУстройство: {device}\nIP: {ip}{geo}\n\nПодтвердить вход?",
+    tgLoginTitle: "🔐 Запрос на вход в Telegram Gallery\nУстройство: {device}\nIP: {ip}{geo}\n\nПодтвердить вход?",
     tgApproveBtn: "✅ Разрешить вход",
     tgDenyBtn: "❌ Отклонить",
     tgAccessDenied: "Доступ запрещён",
@@ -79,7 +79,7 @@ const CLOUD_I18N = {
     tgWrongAlert: "⚠️ Попытка входа с чужим номером\nВведён номер: {phone}{attempt}\nIP: {ip}{geo}\nУстройство: {device}{suffix}",
     tgLockedAlert: "🚫 Вход заблокирован на 15 мин (5 ошибок)\nВведён номер: {phone}\nIP: {ip}{geo}\nУстройство: {device}{suffix}",
     tgSpamSuffix: "\n\n🔕 Достигнут лимит уведомлений — алерты об ошибках приглушены на 5 мин.",
-    tgBotReady: "🔐 Уведомления о входе в TG SmartCloud активны.",
+    tgBotReady: "🔐 Уведомления о входе в Telegram Gallery активны.",
     fileEmpty: "Пустой файл",
     fileTooBig: "Файл больше 50 МБ (лимит Telegram Bot API)",
     thumbMissing: "Миниатюра не найдена",
@@ -106,7 +106,7 @@ const CLOUD_I18N = {
     locked15: "Too many failed attempts. Sign-in is locked for 15 minutes.",
     noToken: "Token is missing",
     qrFail: "Could not generate QR code",
-    tgLoginTitle: "🔐 TG SmartCloud Sign-in Request\nDevice: {device}\nIP: {ip}{geo}\n\nApprove this login?",
+    tgLoginTitle: "🔐 Telegram Gallery Sign-in Request\nDevice: {device}\nIP: {ip}{geo}\n\nApprove this login?",
     tgApproveBtn: "✅ Approve",
     tgDenyBtn: "❌ Deny",
     tgAccessDenied: "Access denied",
@@ -120,7 +120,7 @@ const CLOUD_I18N = {
     tgWrongAlert: "⚠️ Sign-in attempt with wrong phone\nEntered: {phone}{attempt}\nIP: {ip}{geo}\nDevice: {device}{suffix}",
     tgLockedAlert: "🚫 Sign-in locked for 15 min (5 failed attempts)\nEntered: {phone}\nIP: {ip}{geo}\nDevice: {device}{suffix}",
     tgSpamSuffix: "\n\n🔕 Notification limit reached — wrong-phone alerts muted for 5 min.",
-    tgBotReady: "🔐 TG SmartCloud sign-in alerts are active.",
+    tgBotReady: "🔐 Telegram Gallery sign-in alerts are active.",
     fileEmpty: "Empty file",
     fileTooBig: "File is over the 50 MB Telegram Bot API limit",
     thumbMissing: "Thumbnail not found",
@@ -467,13 +467,13 @@ async function getCloudBotUser(env) {
     if (me && (me.username || me.first_name)) {
       _botUserCache = {
         username: me.username || "",
-        first_name: me.first_name || "TG SmartCloud",
+        first_name: me.first_name || "Telegram Gallery",
       };
       _botUserCacheAt = now;
       return _botUserCache;
     }
   } catch (_) {}
-  return { username: "", first_name: "TG SmartCloud" };
+  return { username: "", first_name: "Telegram Gallery" };
 }
 
 async function ensureCacheTable(db) {
@@ -670,7 +670,7 @@ export async function purgeTrashItemsCloud(env, itemIds = null, olderThanHours =
                 media: "attach://deleted_stub",
                 caption: "🗑 Удалено",
               }));
-              fd.append("deleted_stub", new Blob(["Deleted via TG SmartCloud\n"], { type: "text/plain" }), "deleted.txt");
+              fd.append("deleted_stub", new Blob(["Deleted via Telegram Gallery\n"], { type: "text/plain" }), "deleted.txt");
               await tgCall(env, "editMessageMedia", null, fd);
               replacedViaEdit++;
             } catch (_) {
@@ -1033,7 +1033,7 @@ export async function onRequest(context) {
 
     // 1) Публичные эндпоинты авторизации и статуса
     if (method === "GET" && path === "/ping") {
-      return json({ ok: true, app_name: "TG SmartCloud" });
+      return json({ ok: true, app_name: "Telegram Gallery" });
     }
 
     if (method === "POST" && path === "/language") {
@@ -1054,13 +1054,13 @@ export async function onRequest(context) {
       const authed = await isAuthorized(request, env);
       if (!authed) {
         return json({
-          app_name: "TG SmartCloud",
+          app_name: "Telegram Gallery",
           language: reqLang,
           cloud_mode: true,
           is_local_client: false,
           ocr_available: false,
           install_warning: "",
-          auth: { mode: "cloud", authorized: false, user: null, forum_title: "TG SmartCloud" },
+          auth: { mode: "cloud", authorized: false, user: null, forum_title: "Telegram Gallery" },
           auth_mode: "cloud",
           stats: {},
           upload: { running: false },
@@ -1084,7 +1084,7 @@ export async function onRequest(context) {
         getCloudBackupStatus(env).catch(() => ({ last_backup_ts: null, backup_telegram_url: "" })),
       ]);
       return json({
-        app_name: "TG SmartCloud",
+        app_name: "Telegram Gallery",
         language: reqLang,
         cloud_mode: true,
         is_local_client: false,
@@ -1095,7 +1095,7 @@ export async function onRequest(context) {
           authorized: true,
           user: botUser,
           forum_id: env.CHAT_ID || null,
-          forum_title: "TG SmartCloud",
+          forum_title: "Telegram Gallery",
         },
         auth_mode: "cloud",
         stats,

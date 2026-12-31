@@ -1,4 +1,4 @@
-// Standalone Cloudflare Worker entrypoint for TG SmartCloud
+// Standalone Cloudflare Worker entrypoint for Telegram Gallery
 // - Serves static assets via env.ASSETS (unlimited free requests on Workers Static Assets)
 // - Auto-initializes D1 schema (DB + THUMBS_DB) with write-efficient composite indexes
 // - Auto-generates AUTH_SECRET, TG_WEBHOOK_SECRET, and SYNC_TOKEN in DB.app_config on first run
@@ -899,7 +899,7 @@ export default {
       const path = pathname.replace(/^\/api/, "") || "/";
       const method = request.method.toUpperCase();
       if (method === "GET" && path === "/ping") {
-        return json({ ok: true, app: "TG SmartCloud", cloud_mode: true });
+        return json({ ok: true, app: "Telegram Gallery", cloud_mode: true });
       }
       try {
         await ensureCloudSchema(env);

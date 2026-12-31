@@ -2,9 +2,9 @@
 
 <p><a href="README.md">Русский</a> | <b>English</b></p>
 
-<img src="web/icon-192.png" alt="TG SmartCloud" width="88" />
+<img src="web/icon-192.png" alt="Telegram Gallery" width="88" />
 
-# TG SmartCloud
+# Telegram Gallery
 
 **Free, unlimited photo & video gallery in Apple Photos style — an alternative to iCloud, Google Photos, and Yandex Disk**  
 Works as a web app and installs to your phone's home screen in one tap — no App Store or Google Play needed  
@@ -32,7 +32,7 @@ Works as a web app and installs to your phone's home screen in one tap — no Ap
 
 ## 🖼 Screenshots
 
-<img src="docs/en/demo-gallery.jpg" alt="TG SmartCloud Library" width="100%" />
+<img src="docs/en/demo-gallery.jpg" alt="Telegram Gallery Library" width="100%" />
 
 | 🗺 Places Map (Esri / OSM) | ✨ On This Day (Stories) |
 |---|---|
@@ -41,7 +41,7 @@ Works as a web app and installs to your phone's home screen in one tap — no Ap
 ### 📱 Mobile Interface (iPhone / Android)
 
 <p align="center">
-  <img src="docs/en/demo-mobile.jpg" alt="TG SmartCloud on iPhone" width="320" />
+  <img src="docs/en/demo-mobile.jpg" alt="Telegram Gallery on iPhone" width="320" />
 </p>
 
 ---
@@ -50,10 +50,10 @@ Works as a web app and installs to your phone's home screen in one tap — no Ap
 
 > [!TIP]
 > **Install with an AI agent:** paste this page link into **Antigravity**, **Codex**, **Cursor**, or **Claude Code** and say:  
-> `Install and launch TG SmartCloud, and help me connect my Telegram bot.`  
+> `Install and launch Telegram Gallery, and help me connect my Telegram bot.`  
 > *(AI instructions are in [AGENTS.md](AGENTS.md).)*
 
-Download [**`TG-SmartCloud.zip`**](https://github.com/andrejcredo-byte/TG-SmartCloud/releases/latest/download/TG-SmartCloud.zip) and pick your OS:
+Download [**`Telegram-Gallery.zip`**](https://github.com/andrejcredo-byte/TG-SmartCloud/releases/latest/download/Telegram-Gallery.zip) and pick your OS:
 
 <details>
 <summary><b>🍏 macOS</b></summary>
@@ -65,11 +65,11 @@ Download [**`TG-SmartCloud.zip`**](https://github.com/andrejcredo-byte/TG-SmartC
    ```bash
    curl -fL --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/andrejcredo-byte/TG-SmartCloud/main/install-mac.sh -o /tmp/tgsc.sh && bash /tmp/tgsc.sh && rm -f /tmp/tgsc.sh
    ```
-3. It extracts the app into **`~/TG-SmartCloud`** (your home folder), removes the macOS quarantine block, and downloads **Python 3.12** plus the required gallery components (photo/video processing and Telegram connection) — in 1–2 minutes, the gallery opens in your browser automatically.
+3. It extracts the app into **`~/Telegram-Gallery`** (your home folder), removes the macOS quarantine block, and downloads **Python 3.12** plus the required gallery components (photo/video processing and Telegram connection) — in 1–2 minutes, the gallery opens in your browser automatically.
 4. **Keep the Terminal window open** while using the gallery — just minimize it.
 
 **Option 2 — manually via ZIP:**
-1. **Extract the archive** (double-click `TG-SmartCloud.zip`).
+1. **Extract the archive** (double-click `Telegram-Gallery.zip`).
 2. **Open the Terminal app** (`⌘` + `Space` → `Terminal` → **Enter**).
 3. Type **`bash`** followed by a space *(don't press Enter yet)*.
 4. **Drag `Start-Mac.command`** from the extracted folder right into the Terminal window and press **Enter**.
@@ -84,8 +84,8 @@ Download [**`TG-SmartCloud.zip`**](https://github.com/andrejcredo-byte/TG-SmartC
 <summary><b>🪟 Windows</b></summary>
 <br />
 
-1. Before extracting: right-click **`TG-SmartCloud.zip`** → **Properties** → check **Unblock** → **OK** *(prevents SmartScreen warning)*.
-2. **Extract to `C:\TG-SmartCloud`** and double-click **`Start-Windows.bat`**.
+1. Before extracting: right-click **`Telegram-Gallery.zip`** → **Properties** → check **Unblock** → **OK** *(prevents SmartScreen warning)*.
+2. **Extract to `C:\Telegram-Gallery`** and double-click **`Start-Windows.bat`**.
 3. Wait 1–2 minutes while the script automatically downloads **Python 3.12** and the gallery components (photo/video processing and Telegram connection) — the gallery will open in your browser automatically.
 4. **Keep the console window open** while using the gallery — just minimize it.
 
@@ -96,7 +96,7 @@ Download [**`TG-SmartCloud.zip`**](https://github.com/andrejcredo-byte/TG-SmartC
 ## 🤖 2-Minute Telegram Setup
 
 1. Open **[@BotFather](https://t.me/BotFather)** → send `/newbot` → enter any display **name** (e.g. `My Photos`) and a unique Latin **username** ending in `bot` (e.g. `alex_photos_2026_bot`) → **copy the token**.
-2. Paste the token into **TG SmartCloud** and click **Next →** *(the app detects your exact `@username` automatically)*.
+2. Paste the token into **Telegram Gallery** and click **Next →** *(the app detects your exact `@username` automatically)*.
 3. Create a **new private group** (not a channel, e.g. `My Cloud`).
 4. In group settings, turn on **Topics** *(strictly before the first message!)*.
 5. Add your bot to the group *(copy its exact `@username` right from the setup screen and paste it into member search)*.
@@ -176,7 +176,7 @@ Telegram Bot API limits: upload — **up to 50 MB** (app uses a ~47–49 MB safe
 
 - **Auto-backup (`Backup`):** after uploads and changes to albums/favorites/tags/Trash, a compressed copy of `tg_cloud.db` (~1–5 MB, no media) goes to the **`Backup`** topic (3 PC copies + 2 Cloudflare change backups kept). Manual backup, restore, topic link, and video cache cleanup live under the backup status in the sidebar footer (mobile: **`⋯`** menu).
 - **Moving to a new PC:** copy the `data/` folder over. If the old PC is gone, connect the same bot, download the latest `tg_cloud_backup_*.db.gz` from **`Backup`** *(if you used Cloudflare, you can select it together with `tg_cloud_phone_backup_*.json.gz`)*, and click **Restore from backup**. Thumbnails reload automatically as you scroll.
-- **Trash (24h):** deleted items (including Live Photo pairs) move to **Recently Deleted** and are permanently removed after 24 hours or via **Empty Trash**. If Telegram blocks deleting a message older than 48h, the bot overwrites it with a `deleted.txt` placeholder (`Deleted via TG SmartCloud`).
+- **Trash (24h):** deleted items (including Live Photo pairs) move to **Recently Deleted** and are permanently removed after 24 hours or via **Empty Trash**. If Telegram blocks deleting a message older than 48h, the bot overwrites it with a `deleted.txt` placeholder (`Deleted via Telegram Gallery`).
 - **Switching group / bot:** button in the sidebar footer. Photos in the old Telegram group are never deleted; the previous DB is saved in `data/old_databases/`.
 
 </details>
@@ -197,7 +197,7 @@ Telegram Bot API limits: upload — **up to 50 MB** (app uses a ~47–49 MB safe
 
 ---
 
-## 📱 TG SmartCloud on iOS / Android (via Cloudflare)
+## 📱 Telegram Gallery on iOS / Android (via Cloudflare)
 
 Open your gallery from your phone anywhere — even when your computer is turned off. No credit card, custom domain, or R2 needed (Cloudflare gives you a free `*.workers.dev` address).
 
@@ -257,9 +257,9 @@ Open your gallery from your phone anywhere — even when your computer is turned
 
 ```text
 Follow this README and AGENTS.md.
-Help me set up my own free TG SmartCloud site on Cloudflare (the cloud/ folder inside the repository).
+Help me set up my own free Telegram Gallery site on Cloudflare (the cloud/ folder inside the repository).
 Explain in plain everyday language with no terminal commands — browser clicks only (CLI deploys require git clone since the ZIP omits cloud/).
-I already have the local TG SmartCloud desktop app connected to my Telegram bot (@BotFather) and topics group.
+I already have the local Telegram Gallery desktop app connected to my Telegram bot (@BotFather) and topics group.
 Walk me through:
 1. Signing into GitHub (optionally ticking Create private Git repository) and Cloudflare, then deploying cloud/ via Deploy to Cloudflare.
 2. Filling in the 4 fields: BOT_TOKEN, CHAT_ID, OWNER_PHONE (with country code), OWNER_TG_ID (digits only from @userinfobot).
