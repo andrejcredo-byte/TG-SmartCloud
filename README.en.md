@@ -53,7 +53,7 @@ Works as a web app and installs to your phone's home screen in one tap — no Ap
 > `Install and launch Telegram Gallery, and help me connect my Telegram bot.`  
 > *(AI instructions are in [AGENTS.md](AGENTS.md).)*
 
-Download [**`Telegram-Gallery.zip`**](https://github.com/andrejcredo-byte/TG-SmartCloud/releases/latest/download/Telegram-Gallery.zip) and pick your OS:
+Download [**`Telegram-Gallery.zip`**](https://github.com/andrejcredo-byte/Telegram-Gallery/releases/latest/download/Telegram-Gallery.zip) and pick your OS:
 
 <details>
 <summary><b>🍏 macOS</b></summary>
@@ -63,7 +63,7 @@ Download [**`Telegram-Gallery.zip`**](https://github.com/andrejcredo-byte/TG-Sma
 1. Open **Terminal** (`⌘` + `Space` → `Terminal` → **Enter**).
 2. Paste this command and press **Enter**:
    ```bash
-   curl -fL --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/andrejcredo-byte/TG-SmartCloud/main/install-mac.sh -o /tmp/tgsc.sh && bash /tmp/tgsc.sh && rm -f /tmp/tgsc.sh
+   curl -fL --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/andrejcredo-byte/Telegram-Gallery/main/install-mac.sh -o /tmp/tgsc.sh && bash /tmp/tgsc.sh && rm -f /tmp/tgsc.sh
    ```
 3. It extracts the app into **`~/Telegram-Gallery`** (your home folder), removes the macOS quarantine block, and downloads **Python 3.12** plus the required gallery components (photo/video processing and Telegram connection) — in 1–2 minutes, the gallery opens in your browser automatically.
 4. **Keep the Terminal window open** while using the gallery — just minimize it.
@@ -207,7 +207,7 @@ Open your gallery from your phone anywhere — even when your computer is turned
 
 ### Setup Without a Terminal
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/Telegram-Gallery/tree/main/cloud)
 
 1. On your **computer**, click the **Phone** button in the top bar — a 3-step wizard opens (**Create site → Settings → Connect**).
 2. **Step 1 (Create site):** click **Open Cloudflare ↗** *(above or inside the wizard)* → on Cloudflare, sign in to a free account, connect **GitHub**, and tick **Create private Git repository** (to keep your copy private).

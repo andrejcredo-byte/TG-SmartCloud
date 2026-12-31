@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-ZIP_URL="https://github.com/andrejcredo-byte/TG-SmartCloud/releases/latest/download/Telegram-Gallery.zip"
+ZIP_URL="https://github.com/andrejcredo-byte/Telegram-Gallery/releases/latest/download/Telegram-Gallery.zip"
 TARGET_DIR="$HOME/Telegram-Gallery"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tgsc_install.XXXXXX")"
 TMP_ZIP="$TMP_DIR/Telegram-Gallery.zip"

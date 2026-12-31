@@ -2224,7 +2224,7 @@ async def api_sync() -> Dict[str, Any]:
 
 # Public GitHub URL of the TG SmartCloud repository (cloud/ subdirectory is used by the Deploy to Cloudflare button).
 # Update this constant after publishing public_release/ to a public GitHub repository.
-PUBLIC_GITHUB_CLOUD_URL = "https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud"
+PUBLIC_GITHUB_CLOUD_URL = "https://github.com/andrejcredo-byte/Telegram-Gallery/tree/main/cloud"
 
 
 class CloudConfigRequest(BaseModel):

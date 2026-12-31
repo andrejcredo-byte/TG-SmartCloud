@@ -1,10 +1,10 @@
 blank_issues_enabled: true
 contact_links:
   - name: "📖 Инструкция и FAQ (RU)"
-    url: "https://github.com/andrejcredo-byte/TG-SmartCloud#readme"
+    url: "https://github.com/andrejcredo-byte/Telegram-Gallery#readme"
     about: "Быстрый старт, настройка бота, Cloudflare и частые вопросы"
   - name: "📖 Guide & FAQ (EN)"
-    url: "https://github.com/andrejcredo-byte/TG-SmartCloud/blob/main/README.en.md"
+    url: "https://github.com/andrejcredo-byte/Telegram-Gallery/blob/main/README.en.md"
     about: "Quick start, bot setup, Cloudflare, and FAQ"
   - name: "✈️ Telegram автора (@gdeandrey)"
     url: "https://t.me/gdeandrey"

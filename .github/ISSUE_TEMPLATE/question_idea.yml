@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Загляните сначала в [FAQ в README (RU)](https://github.com/andrejcredo-byte/TG-SmartCloud#readme) или [README (EN)](https://github.com/andrejcredo-byte/TG-SmartCloud/blob/main/README.en.md) — возможно, ответ уже там.
+        Загляните сначала в [FAQ в README (RU)](https://github.com/andrejcredo-byte/Telegram-Gallery#readme) или [README (EN)](https://github.com/andrejcredo-byte/Telegram-Gallery/blob/main/README.en.md) — возможно, ответ уже там.
         Если не нашли — смело пишите ниже на русском или английском!
 
   - type: textarea

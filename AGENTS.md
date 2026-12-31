@@ -29,7 +29,7 @@ Choose **one** path:
 
 ### Path A — Browser button (zero terminal, easiest for most users)
 Send the user to click **Deploy to Cloudflare**:
-`https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud`
+`https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/Telegram-Gallery/tree/main/cloud`
 
 Cloudflare automatically copies `cloud/` to the user's GitHub (they can pick **Create private Git repository**), creates the two D1 databases (`DB` and `THUMBS_DB`), and asks for exactly 4 fields (defined in `cloud/package.json`):
 - `BOT_TOKEN` — copy from the **Phone** window (3-step Cloudflare wizard, Step 2) in the local app

@@ -53,7 +53,7 @@
 > `Установи и запусти Telegram Gallery, помоги подключить Telegram-бота.`  
 > *(Инструкция для ИИ — в [AGENTS.md](AGENTS.md).)*
 
-Скачайте [**`Telegram-Gallery.zip`**](https://github.com/andrejcredo-byte/TG-SmartCloud/releases/latest/download/Telegram-Gallery.zip) и выберите вашу систему:
+Скачайте [**`Telegram-Gallery.zip`**](https://github.com/andrejcredo-byte/Telegram-Gallery/releases/latest/download/Telegram-Gallery.zip) и выберите вашу систему:
 
 <details>
 <summary><b>🍏 macOS</b></summary>
@@ -63,7 +63,7 @@
 1. Откройте **Терминал** (`⌘` + `Пробел` → `Терминал` → **Enter**).
 2. Вставьте команду и нажмите **Enter**:
    ```bash
-   curl -fL --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/andrejcredo-byte/TG-SmartCloud/main/install-mac.sh -o /tmp/tgsc.sh && bash /tmp/tgsc.sh && rm -f /tmp/tgsc.sh
+   curl -fL --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/andrejcredo-byte/Telegram-Gallery/main/install-mac.sh -o /tmp/tgsc.sh && bash /tmp/tgsc.sh && rm -f /tmp/tgsc.sh
    ```
 3. Скрипт распакует программу в **`~/Telegram-Gallery`** (домашняя папка), снимет блокировку macOS и скачает **Python 3.12** с нужными компонентами для работы галереи (обработка фото, видео и связь с Telegram) — это займёт 1–2 минуты, после чего галерея сама откроется в браузере.
 4. **Не закрывайте окно Терминала**, пока пользуетесь галереей — просто сверните его.
@@ -207,7 +207,7 @@
 
 ### Подключение без терминала
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/TG-SmartCloud/tree/main/cloud)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/andrejcredo-byte/Telegram-Gallery/tree/main/cloud)
 
 1. На **компьютере** нажмите кнопку **«Телефон»** в верхней панели — откроется 3-шаговый мастер (**Создайте сайт → Настройки → Подключение**).
 2. **Шаг 1 (Создайте сайт):** нажмите **«Открыть Cloudflare ↗»** *(кнопка выше или внутри мастера)* → на Cloudflare войдите в бесплатный аккаунт, подключите **GitHub** и отметьте **Create private Git repository** (чтобы копия кода была приватной).
