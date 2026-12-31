@@ -63,7 +63,7 @@
 1. Откройте **Терминал** (`⌘` + `Пробел` → `Терминал` → **Enter**).
 2. Вставьте команду и нажмите **Enter**:
    ```bash
-   curl -fL --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/andrejcredo-byte/Telegram-Gallery/main/install-mac.sh -o /tmp/tgsc.sh && bash /tmp/tgsc.sh && rm -f /tmp/tgsc.sh
+   curl -fL --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/andrejcredo-byte/Telegram-Gallery/main/install-mac.sh -o /tmp/telegram-gallery.sh && bash /tmp/telegram-gallery.sh && rm -f /tmp/telegram-gallery.sh
    ```
 3. Скрипт распакует программу в **`~/Telegram-Gallery`** (домашняя папка), снимет блокировку macOS и скачает **Python 3.12** с нужными компонентами для работы галереи (обработка фото, видео и связь с Telegram) — это займёт 1–2 минуты, после чего галерея сама откроется в браузере.
 4. **Не закрывайте окно Терминала**, пока пользуетесь галереей — просто сверните его.

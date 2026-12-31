@@ -26,7 +26,7 @@ CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
 
 # Allowed technical/brand English words inside Russian UI/error strings
 ALLOWED_EN_IN_RU = {
-    "tg", "smartcloud", "telegram", "gallery", "botfather", "newbot", "live", "photo", "heic", "heif",
+    "tg", "telegram", "gallery", "botfather", "newbot", "live", "photo", "heic", "heif",
     "raw", "jpg", "jpeg", "png", "mov", "mp4", "hevc", "gps", "zip", "wi", "fi", "ip",
     "local", "mac", "macos", "windows", "iphone", "safari", "android", "chrome", "tailscale",
     "openstreetmap", "icloud", "onedrive", "dropbox", "inbox", "uploaded", "heavy_files", "errors",

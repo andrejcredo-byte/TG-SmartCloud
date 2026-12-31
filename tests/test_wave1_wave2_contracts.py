@@ -779,10 +779,10 @@ assert.equal(wu, 1, "expected lazy trash purge waitUntil to fire on /api/trash")
 
         # 2) Bit-exact QR matrix parity against Python qrcode across multiple URLs & masks
         urls = [
-            "https://tg-smartcloud.workers.dev",
-            "https://tg-smartcloud-family-archive-2026.workers.dev",
+            "https://telegram-gallery.workers.dev",
+            "https://telegram-gallery-family-archive-2026.workers.dev",
             "https://example.com/a?b=1&c=2",
-            "https://tg-smartcloud-very-long-subdomain-example-2026.workers.dev/path/with/many/segments?alpha=1234567890&beta=abcdefghij&gamma=0987654321",
+            "https://telegram-gallery-very-long-subdomain-example-2026.workers.dev/path/with/many/segments?alpha=1234567890&beta=abcdefghij&gamma=0987654321",
         ]
         node_code = (
             "const fs = require('fs'), vm = require('vm');\n"

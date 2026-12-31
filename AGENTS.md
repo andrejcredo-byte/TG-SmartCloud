@@ -42,8 +42,8 @@ Run from inside `cloud/` in this **exact** order:
 1. `npx --yes wrangler@4 login` *(pause so the user can approve login in their browser)*
 2. Create the two free D1 databases:
    ```bash
-   npx --yes wrangler@4 d1 create tg-smartcloud-db
-   npx --yes wrangler@4 d1 create tg-smartcloud-thumbs
+   npx --yes wrangler@4 d1 create telegram-gallery-db
+   npx --yes wrangler@4 d1 create telegram-gallery-thumbs
    ```
 3. Put the two returned UUIDs into `cloud/wrangler.jsonc` (`database_id` for `DB` and `THUMBS_DB`).  
    To prevent future `git pull` conflicts, run:

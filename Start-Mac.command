@@ -110,7 +110,7 @@ if [ -z "$PYTHON_BIN" ]; then
   UV_BIN="$(find_uv || true)"
   if [ -z "$UV_BIN" ]; then
     echo "Downloading helper tool (uv)..."
-    TMP_UV_SCRIPT="$(mktemp "${TMPDIR:-/tmp}/tgsc_uv_install.XXXXXX")"
+    TMP_UV_SCRIPT="$(mktemp "${TMPDIR:-/tmp}/telegram_gallery_uv_install.XXXXXX")"
     if curl -fL --progress-bar --connect-timeout 15 --max-time 90 https://astral.sh/uv/install.sh -o "$TMP_UV_SCRIPT"; then
       if env UV_NO_MODIFY_PATH=1 sh "$TMP_UV_SCRIPT"; then
         UV_BIN="$(find_uv || true)"
@@ -167,7 +167,7 @@ print(port)
 
 # 3. Check if Telegram Gallery is already running via lightweight /api/ping (bypassing VPN/proxy!)
 PING_JSON="$(curl --noproxy "*" -sf --max-time 2 "http://127.0.0.1:${PORT}/api/ping" 2>/dev/null || true)"
-if echo "$PING_JSON" | grep -q '"Telegram Gallery"'; then
+if echo "$PING_JSON" | grep -qE '"Telegram Gallery"|"TG SmartCloud"'; then
   echo "Telegram Gallery is already running on port ${PORT}! Opening browser..."
   open "http://localhost:${PORT}"
   exit 0
@@ -221,7 +221,7 @@ if [ "$NEED_INSTALL" -eq 1 ]; then
   if ! "$VENV_PY" -m pip install --only-binary :all: -r requirements.txt; then
     echo ""
     echo "Retrying without optional HEIC decoder (no prebuilt wheel for this macOS)..."
-    TMP_REQ="$(mktemp "${TMPDIR:-/tmp}/tgsc_req.XXXXXX")"
+    TMP_REQ="$(mktemp "${TMPDIR:-/tmp}/telegram_gallery_req.XXXXXX")"
     grep -vi '^pillow-heif' requirements.txt > "$TMP_REQ"
     "$VENV_PY" -m pip install --only-binary :all: -r "$TMP_REQ"
     rm -f "$TMP_REQ"

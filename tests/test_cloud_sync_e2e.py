@@ -99,8 +99,8 @@ class TestCloudSyncE2E(unittest.TestCase):
 
     def test_validate_cloud_url(self) -> None:
         self.assertEqual(
-            cloud_sync.validate_cloud_url("https://tg-smartcloud.user.workers.dev/some/path"),
-            "https://tg-smartcloud.user.workers.dev",
+            cloud_sync.validate_cloud_url("https://telegram-gallery.user.workers.dev/some/path"),
+            "https://telegram-gallery.user.workers.dev",
         )
         self.assertEqual(
             cloud_sync.validate_cloud_url("http://127.0.0.1:8787/"),

@@ -63,7 +63,7 @@ Download [**`Telegram-Gallery.zip`**](https://github.com/andrejcredo-byte/Telegr
 1. Open **Terminal** (`⌘` + `Space` → `Terminal` → **Enter**).
 2. Paste this command and press **Enter**:
    ```bash
-   curl -fL --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/andrejcredo-byte/Telegram-Gallery/main/install-mac.sh -o /tmp/tgsc.sh && bash /tmp/tgsc.sh && rm -f /tmp/tgsc.sh
+   curl -fL --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/andrejcredo-byte/Telegram-Gallery/main/install-mac.sh -o /tmp/telegram-gallery.sh && bash /tmp/telegram-gallery.sh && rm -f /tmp/telegram-gallery.sh
    ```
 3. It extracts the app into **`~/Telegram-Gallery`** (your home folder), removes the macOS quarantine block, and downloads **Python 3.12** plus the required gallery components (photo/video processing and Telegram connection) — in 1–2 minutes, the gallery opens in your browser automatically.
 4. **Keep the Terminal window open** while using the gallery — just minimize it.

@@ -1,5 +1,5 @@
 {
-  "name": "tg-smartcloud",
+  "name": "telegram-gallery",
   "main": "src/worker.js",
   "compatibility_date": "2025-12-01",
   "observability": {
@@ -15,12 +15,12 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "tg-smartcloud-db",
+      "database_name": "telegram-gallery-db",
       "database_id": ""
     },
     {
       "binding": "THUMBS_DB",
-      "database_name": "tg-smartcloud-thumbs",
+      "database_name": "telegram-gallery-thumbs",
       "database_id": ""
     }
   ]

@@ -109,7 +109,7 @@ if not defined UV_BIN if exist "%USERPROFILE%\.cargo\bin\uv.exe" set "UV_BIN=%US
 
 if not defined UV_BIN (
     echo Downloading helper tool ^(uv^)...
-    set "TMP_UV=%TEMP%\tgsc_uv_install.ps1"
+    set "TMP_UV=%TEMP%\telegram_gallery_uv_install.ps1"
     if exist "%TMP_UV%" del /q "%TMP_UV%" >nul 2>&1
     where curl.exe >nul 2>&1
     if not errorlevel 1 (
@@ -183,10 +183,10 @@ REM 3. Check if Telegram Gallery is already running via lightweight /api/ping (b
 set "ALREADY_RUNNING=0"
 where curl.exe >nul 2>&1
 if not errorlevel 1 (
-    curl.exe --noproxy "*" -sf --max-time 2 "http://127.0.0.1:%PORT%/api/ping" 2>nul | findstr /C:"Telegram Gallery" >nul
+    curl.exe --noproxy "*" -sf --max-time 2 "http://127.0.0.1:%PORT%/api/ping" 2>nul | findstr /C:"Telegram Gallery" /C:"TG SmartCloud" >nul
     if not errorlevel 1 set "ALREADY_RUNNING=1"
 ) else (
-    %PYTHON_CMD% -c "import urllib.request; op=urllib.request.build_opener(urllib.request.ProxyHandler({})); data=op.open('http://127.0.0.1:%PORT%/api/ping', timeout=2).read().decode('utf-8','ignore'); raise SystemExit(0 if 'Telegram Gallery' in data else 1)" >nul 2>&1
+    %PYTHON_CMD% -c "import urllib.request; op=urllib.request.build_opener(urllib.request.ProxyHandler({})); data=op.open('http://127.0.0.1:%PORT%/api/ping', timeout=2).read().decode('utf-8','ignore'); raise SystemExit(0 if any(s in data for s in ('Telegram Gallery', 'TG SmartCloud')) else 1)" >nul 2>&1
     if not errorlevel 1 set "ALREADY_RUNNING=1"
 )
 
@@ -250,7 +250,7 @@ if "%NEED_INSTALL%"=="1" (
     if errorlevel 1 (
         echo.
         echo Retrying without optional HEIC decoder ^(no prebuilt wheel for this Python^)...
-        set "TMP_REQ=%TEMP%\tgsc_req.txt"
+        set "TMP_REQ=%TEMP%\telegram_gallery_req.txt"
         findstr /V /I /B "pillow-heif" requirements.txt > "%TMP_REQ%"
         ".venv\Scripts\python.exe" -m pip install --only-binary :all: -r "%TMP_REQ%"
         set "PIP_ERR=%ERRORLEVEL%"
