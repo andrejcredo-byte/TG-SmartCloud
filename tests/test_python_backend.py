@@ -271,10 +271,10 @@ class TestBackendDbAndTrash(unittest.TestCase):
         self.assertNotIn("CORSMiddleware", mw_names)
 
     def test_install_location_warning(self):
-        self.assertIsNotNone(config.get_install_location_warning(Path("/Users/test/Downloads/TG-SmartCloud")))
-        self.assertIsNotNone(config.get_install_location_warning(Path("/Users/test/Library/Mobile Documents/com~apple~CloudDocs/TG-SmartCloud")))
-        self.assertIsNotNone(config.get_install_location_warning(Path("/Users/test/OneDrive/TG-SmartCloud")))
-        self.assertIsNone(config.get_install_location_warning(Path("/Users/test/Documents/TG-SmartCloud")))
+        self.assertIsNotNone(config.get_install_location_warning(Path("/Users/test/Downloads/Telegram-Gallery")))
+        self.assertIsNotNone(config.get_install_location_warning(Path("/Users/test/Library/Mobile Documents/com~apple~CloudDocs/Telegram-Gallery")))
+        self.assertIsNotNone(config.get_install_location_warning(Path("/Users/test/OneDrive/Telegram-Gallery")))
+        self.assertIsNone(config.get_install_location_warning(Path("/Users/test/Documents/Telegram-Gallery")))
 
     def test_backup_validation_and_safe_restore(self):
         # Populate source DB and snapshot it

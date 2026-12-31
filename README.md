@@ -23,7 +23,7 @@
   <a href="#-быстрый-старт">Установка (Mac / Windows)</a> •
   <a href="#-настройка-telegram-за-2-минуты">Настройка Telegram</a> •
   <a href="#-подробные-гайды-и-faq">Гайды и FAQ</a> •
-  <a href="#-tg-smartcloud-на-ios--android-через-cloudflare">iOS / Android</a>
+  <a href="#-telegram-gallery-на-ios--android-через-cloudflare">iOS / Android</a>
 </p>
 
 </div>

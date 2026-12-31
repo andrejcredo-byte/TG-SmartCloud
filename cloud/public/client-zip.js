@@ -293,7 +293,7 @@ async function runCloudClientZip(ctx) {
       const blobUrl = URL.createObjectURL(zipBlob);
       const a = document.createElement("a");
       a.href = blobUrl;
-      a.download = `tg_smartcloud_${finalEntries.length}.zip`;
+      a.download = `telegram_gallery_${finalEntries.length}.zip`;
       document.body.appendChild(a);
       a.click();
       a.remove();

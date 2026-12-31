@@ -10,7 +10,7 @@
   "cloudflare": {
     "bindings": {
       "BOT_TOKEN": {
-        "description": "Telegram Bot Token from @BotFather (copy from the local TG SmartCloud app)"
+        "description": "Telegram Bot Token from @BotFather (copy from the local Telegram Gallery app)"
       },
       "CHAT_ID": {
         "description": "Telegram supergroup Chat ID starting with -100 (copy from the local app)"

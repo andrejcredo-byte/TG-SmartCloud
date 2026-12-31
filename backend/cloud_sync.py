@@ -108,7 +108,7 @@ def _http_json(
 ) -> Dict[str, Any]:
     headers = {
         "X-Sync-Token": token,
-        "User-Agent": "TG-SmartCloud-Desktop/1.0",
+        "User-Agent": "Telegram-Gallery-Desktop/1.0",
         "Accept": "application/json",
     }
     data_bytes = None

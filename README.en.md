@@ -23,7 +23,7 @@ Works as a web app and installs to your phone's home screen in one tap — no Ap
   <a href="#-quick-start">Install (Mac / Windows)</a> •
   <a href="#-2-minute-telegram-setup">Telegram Setup</a> •
   <a href="#-guides--faq">Guides &amp; FAQ</a> •
-  <a href="#-tg-smartcloud-on-ios--android-via-cloudflare">iOS / Android</a>
+  <a href="#-telegram-gallery-on-ios--android-via-cloudflare">iOS / Android</a>
 </p>
 
 </div>

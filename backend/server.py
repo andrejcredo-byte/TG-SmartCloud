@@ -1662,7 +1662,7 @@ async def _build_zip_archive_parallel(
     if not has_enough_disk_space(TMP_UPLOADS_DIR, needed_zip_bytes):
         raise HTTPException(status_code=507, detail=bt("err_disk_full"))
 
-    fd, tmp_zip_str = tempfile.mkstemp(prefix="tg_smartcloud_", suffix=".zip", dir=str(TMP_UPLOADS_DIR))
+    fd, tmp_zip_str = tempfile.mkstemp(prefix="telegram_gallery_", suffix=".zip", dir=str(TMP_UPLOADS_DIR))
     os.close(fd)
     tmp_zip = Path(tmp_zip_str)
 
@@ -1810,7 +1810,7 @@ async def api_batch_zip(payload: BatchIdsPayload, background_tasks: BackgroundTa
 
     tmp_zip, _ = await _build_zip_archive_parallel(eligible, skipped_large)
     headers = {
-        "Content-Disposition": "attachment; filename=tg_smartcloud.zip",
+        "Content-Disposition": "attachment; filename=telegram_gallery.zip",
         "X-Skipped-Large-Count": str(len(skipped_large)),
     }
     if skipped_large:
@@ -1854,7 +1854,7 @@ async def api_batch_zip_start(payload: BatchIdsPayload) -> Response:
         "skipped_large": list(skipped_large),
         "error": "",
         "zip_path": None,
-        "filename": f"tg_smartcloud_{len(eligible)}.zip",
+        "filename": f"telegram_gallery_{len(eligible)}.zip",
         "created_mono": time.monotonic(),
         "cleanup_scheduled": False,
         "task": None,
@@ -1878,7 +1878,7 @@ async def api_batch_zip_start(payload: BatchIdsPayload) -> Response:
             job["zip_path"] = tmp_zip
             job["added_count"] = added_count
             job["done"] = job["total"]
-            job["filename"] = f"tg_smartcloud_{added_count}.zip"
+            job["filename"] = f"telegram_gallery_{added_count}.zip"
             job["status"] = "ready"
             job["created_mono"] = time.monotonic()
         except asyncio.CancelledError:
@@ -1958,7 +1958,7 @@ async def api_batch_zip_job_download(job_id: str) -> FileResponse:
 
         asyncio.create_task(_delayed_cleanup())
 
-    dl_name = str(job.get("filename") or "tg_smartcloud.zip")
+    dl_name = str(job.get("filename") or "telegram_gallery.zip")
     headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(dl_name)}"}
     return FileResponse(zp, media_type="application/zip", headers=headers)
 
@@ -2222,7 +2222,7 @@ async def api_sync() -> Dict[str, Any]:
     }
 
 
-# Public GitHub URL of the TG SmartCloud repository (cloud/ subdirectory is used by the Deploy to Cloudflare button).
+# Public GitHub URL of the Telegram Gallery repository (cloud/ subdirectory is used by the Deploy to Cloudflare button).
 # Update this constant after publishing public_release/ to a public GitHub repository.
 PUBLIC_GITHUB_CLOUD_URL = "https://github.com/andrejcredo-byte/Telegram-Gallery/tree/main/cloud"
 

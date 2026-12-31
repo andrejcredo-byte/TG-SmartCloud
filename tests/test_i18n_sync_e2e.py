@@ -194,13 +194,13 @@ class TestI18nErrorMatrixAndAudit(ChaosE2ETestBase):
 
         # Install location warnings in RU & EN
         with patch.object(i18n, "get_lang", return_value="en"):
-            w_dl_en = config.get_install_location_warning(Path("/Users/test/Downloads/TG-SmartCloud"))
-            w_cl_en = config.get_install_location_warning(Path("/Users/test/OneDrive/TG-SmartCloud"))
+            w_dl_en = config.get_install_location_warning(Path("/Users/test/Downloads/Telegram-Gallery"))
+            w_cl_en = config.get_install_location_warning(Path("/Users/test/OneDrive/Telegram-Gallery"))
             _assert_no_cyrillic(self, w_dl_en or "", "warn_downloads EN")
             _assert_no_cyrillic(self, w_cl_en or "", "warn_cloud EN")
         with patch.object(i18n, "get_lang", return_value="ru"):
-            w_dl_ru = config.get_install_location_warning(Path("/Users/test/Downloads/TG-SmartCloud"))
-            w_cl_ru = config.get_install_location_warning(Path("/Users/test/OneDrive/TG-SmartCloud"))
+            w_dl_ru = config.get_install_location_warning(Path("/Users/test/Downloads/Telegram-Gallery"))
+            w_cl_ru = config.get_install_location_warning(Path("/Users/test/OneDrive/Telegram-Gallery"))
             _assert_no_unexpected_english_in_ru(self, w_dl_ru or "", "warn_downloads RU")
             _assert_no_unexpected_english_in_ru(self, w_cl_ru or "", "warn_cloud RU")
 

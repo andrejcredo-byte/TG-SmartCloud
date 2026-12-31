@@ -2233,7 +2233,7 @@ export async function onRequest(context) {
       const zipBytes = buildZipStore(packed);
       const zipHeaders = {
         "Content-Type": "application/zip",
-        "Content-Disposition": "attachment; filename=tg_smartcloud.zip",
+        "Content-Disposition": "attachment; filename=telegram_gallery.zip",
         "X-Skipped-Large-Count": String(skippedLarge.length),
       };
       return new Response(zipBytes, { status: 200, headers: zipHeaders });

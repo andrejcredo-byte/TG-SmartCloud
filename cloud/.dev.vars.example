@@ -1,4 +1,4 @@
-# Required values (copy them one by one from the local TG SmartCloud app)
+# Required values (copy them one by one from the local Telegram Gallery app)
 BOT_TOKEN=
 CHAT_ID=
 OWNER_PHONE=

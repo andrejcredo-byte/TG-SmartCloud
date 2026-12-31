@@ -5268,7 +5268,7 @@ async function zipItemsByIds(ids, overrideItems = null) {
         const dlUrl = `/api/items/batch-zip/jobs/${encodeURIComponent(jobId)}/download`;
         const a = document.createElement("a");
         a.href = dlUrl;
-        a.download = `tg_smartcloud_${addedCount}.zip`;
+        a.download = `telegram_gallery_${addedCount}.zip`;
         document.body.appendChild(a);
         a.click();
         a.remove();

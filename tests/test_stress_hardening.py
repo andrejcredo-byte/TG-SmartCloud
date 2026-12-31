@@ -215,7 +215,7 @@ class TestStressHardening(ChaosE2ETestBase):
             self._reset_http_client()
             r_zip = client.post("/api/items/batch-zip", json={"ids": ids})
             self.assertEqual(r_zip.status_code, 502, r_zip.text)
-            self.assertEqual(list(config.TMP_UPLOADS_DIR.glob("tg_smartcloud_*.zip")), [])
+            self.assertEqual(list(config.TMP_UPLOADS_DIR.glob("telegram_gallery_*.zip")), [])
         finally:
             self.fake_tg.hooks.pop("file_download", None)
 
@@ -608,7 +608,7 @@ class TestStressHardening(ChaosE2ETestBase):
             finally:
                 self.fake_tg.download_delay_sec = 0.0
 
-        leftover_zips = list(config.TMP_UPLOADS_DIR.glob("tg_smartcloud_*.zip"))
+        leftover_zips = list(config.TMP_UPLOADS_DIR.glob("telegram_gallery_*.zip"))
         self.assertEqual(leftover_zips, [], f"Leftover ZIP temp files: {leftover_zips}")
 
 

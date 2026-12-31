@@ -39,7 +39,7 @@ class FakeTelegramBotAPI:
             "222222:AAFakeBotTokenTwo_0987654321": {"id": 222222, "username": "second_cloud_bot"},
         }
         self.chats: Dict[int, Dict[str, Any]] = {
-            -1001001001001: {"id": -1001001001001, "type": "supergroup", "title": "My SmartCloud", "is_forum": True},
+            -1001001001001: {"id": -1001001001001, "type": "supergroup", "title": "My Gallery", "is_forum": True},
             -1002002002002: {"id": -1002002002002, "type": "supergroup", "title": "Second Group", "is_forum": True},
             -1003003003003: {"id": -1003003003003, "type": "channel", "title": "News Channel", "is_forum": False},
             -1004004004004: {"id": -1004004004004, "type": "supergroup", "title": "Kicked Forum", "is_forum": True},
@@ -435,7 +435,7 @@ class ChaosE2ETestBase(unittest.TestCase):
                 "update_id": 1001,
                 "message": {
                     "message_id": 1,
-                    "chat": {"id": self.chat1, "type": "supergroup", "title": "My SmartCloud"},
+                    "chat": {"id": self.chat1, "type": "supergroup", "title": "My Gallery"},
                     "text": "Привет",
                 },
             }
@@ -464,7 +464,7 @@ class TestChaosLifecycle(ChaosE2ETestBase):
         self.fake_tg.updates_by_bot[111111] = [
             {
                 "update_id": 500,
-                "message": {"message_id": 1, "chat": {"id": self.chat1, "type": "supergroup", "title": "My SmartCloud"}, "text": "Привет"},
+                "message": {"message_id": 1, "chat": {"id": self.chat1, "type": "supergroup", "title": "My Gallery"}, "text": "Привет"},
             },
             {
                 "update_id": 501,
@@ -501,7 +501,7 @@ class TestChaosLifecycle(ChaosE2ETestBase):
         self.fake_tg.updates_by_bot[222222] = [
             {
                 "update_id": 42,
-                "message": {"message_id": 2, "chat": {"id": self.chat1, "type": "supergroup", "title": "My SmartCloud"}, "text": "Hi"},
+                "message": {"message_id": 2, "chat": {"id": self.chat1, "type": "supergroup", "title": "My Gallery"}, "text": "Hi"},
             }
         ]
         conf = asyncio.run(self.bm.connect_bot(self.token2))
